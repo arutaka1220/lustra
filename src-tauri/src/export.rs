@@ -16,6 +16,7 @@ use tauri_plugin_fs::FsExt;
 #[cfg(target_os = "macos")]
 mod macos;
 mod metadata;
+mod rust_core;
 #[cfg(target_os = "macos")]
 use macos as platform;
 
@@ -75,6 +76,27 @@ pub fn render_export_example(
     let mut job = job;
     job.path = source.clone();
     let bytes = platform::render(&source, &job, &settings)?;
+    match metadata::filtered_exif(&source, &settings, &job.metadata)? {
+        Some(metadata) => metadata::attach_exif(bytes, metadata, settings.format),
+        None => Ok(bytes),
+    }
+}
+
+/// Render one explicit export job through the shared Rust core for migration comparison.
+/// This is developer-only and is not registered as a Tauri command.
+pub fn render_export_core_example(
+    source: PathBuf,
+    job_json: &str,
+    settings_json: &str,
+) -> Result<Vec<u8>, String> {
+    let settings: ExportSettings =
+        serde_json::from_str(settings_json).map_err(|error| error.to_string())?;
+    if matches!(settings.size, ExportSize::ShortEdge(0)) {
+        return Err("Invalid export size.".to_owned());
+    }
+    let mut job: ExportJob = serde_json::from_str(job_json).map_err(|error| error.to_string())?;
+    job.path = source.clone();
+    let bytes = rust_core::render(&source, &job, &settings)?;
     match metadata::filtered_exif(&source, &settings, &job.metadata)? {
         Some(metadata) => metadata::attach_exif(bytes, metadata, settings.format),
         None => Ok(bytes),

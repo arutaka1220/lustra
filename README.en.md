@@ -83,3 +83,5 @@ bun run test:rust
 ```
 
 WebP export on macOS requires Homebrew's `webp` package. See [Contributing](CONTRIBUTING.md), the [requirements](Lustra_requirements.md), and the [design specification](Lustra_design_spec.md) for details.
+
+See the [Rust export core guide](src-tauri/crates/lustra-core/README.md) for its architecture, dependency choices, and test commands.

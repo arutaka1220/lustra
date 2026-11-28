@@ -610,3 +610,12 @@ RAW現像や明るさ調整・色調整などの編集機能は搭載しない�
 - Portrait CardはPhoto Size 80%、Vertical Position 0、専用背景効果の製品デフォルトへ戻し、Standardの設定を変更しない。
 - Crop & Rotateは回転0°、Original比率、初期構図、比率固定の製品デフォルトへ戻す。編集中はApplyで確定し、Cancelで編集開始前へ戻す。
 - Resetはテキストレイヤー、テンプレート文字列、EXIF変数、位置、Anchor、ユーザー保存パレットを削除しない。
+
+## クロスプラットフォーム書き出しエンジン移行（2026-11-29、実装中）
+
+- 画像処理コアをTauri非依存のRustクレート`lustra-core`として分離する。Tauri層はIPC、権限、Exportジョブ、進捗、キャンセル、保存先、出力ファイル管理を担当し、コアはデコード、幾何計算、フレーム・文字合成、色変換、エンコードを担当する。
+- macOSとWindowsは同じRustコアを使う。Linuxではコアのビルドと画像処理テストを行うが、Linuxデスクトップアプリの配布は今回の移行に含めない。
+- `image`、`cosmic-text`、`moxcms`を画像I/O・文字シェーピング・ICC変換に使用する。非可逆WebPの品質設定にはbundled libwebpを使う。選定理由、ライセンス、Rust MSRV、テスト手順は`src-tauri/crates/lustra-core/README.md`を正とする。
+- ICC付き画像はsRGB作業色空間で合成する。sRGB出力はsRGBへ変換し、Original出力は入力の対応RGBプロファイルへ変換してそのICCを埋め込む。不正ICCと未対応色空間は誤ったプロファイルを黙って付けず、エラーにする。
+- ユーザー向けフォント選択は従来どおりシステムインストール済みフォントを使う。書き出しコアはテキストシェーピングとフォールバックを行い、UIフォントとは別に扱う。
+- この追補時点ではRustコアとファイル単位のテスト基盤を追加済みで、コアのビルド・単体テスト・ClippyをmacOS / Windows / LinuxのCIマトリクスに追加している。本番ExportはまだmacOSのObjective-C描画を使用し、Windowsの書き出しは未対応である。機能・画質・性能比較、本番切替、Objective-C削除、Windows実機検証は後続フェーズで完了確認する。

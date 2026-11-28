@@ -1,0 +1,42 @@
+name: Export core
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src-tauri/crates/lustra-core/**"
+      - "src-tauri/Cargo.toml"
+      - "src-tauri/Cargo.lock"
+      - ".github/workflows/export-core.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src-tauri/crates/lustra-core/**"
+      - "src-tauri/Cargo.toml"
+      - "src-tauri/Cargo.lock"
+      - ".github/workflows/export-core.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - name: Check formatting
+        run: rustfmt --edition 2021 --check src-tauri/crates/lustra-core/src/lib.rs
+      - name: Test shared core
+        run: cargo test --manifest-path src-tauri/Cargo.toml -p lustra-core
+      - name: Run Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml -p lustra-core --all-targets -- -D warnings

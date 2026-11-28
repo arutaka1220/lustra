@@ -41,7 +41,9 @@ cargo run --release --manifest-path src-tauri/Cargo.toml \
   scripts/media/fixtures/jellyfish.jpg /tmp/job.json /tmp/settings.json /tmp/baseline.png [count]
 ```
 
-The optional count renders the same input repeatedly within one process into a directory, for measuring the renderer loop at 10/30/100 items. A directory may be passed as the source; supported image files in that directory are sorted by name and cycled through the requested count. The binary calls the same renderer and metadata filtering path as batch export. It is test tooling only; it does not add a user-facing CLI product surface.
+The optional count renders the same input repeatedly within one process into a directory, for measuring the renderer loop at 10/30/100 items. A directory may be passed as the source; supported image files in that directory are sorted by name and cycled through the requested count. Add `legacy` or `rust` after the count to select the implementation. The binary calls the same metadata filtering path as batch export. It is test tooling only; it does not add a user-facing CLI product surface.
+
+The `documentation-media-examples` binary accepts the optional `legacy` or `rust` engine argument and generates the same nine styles through that renderer. The shell wrapper passes its selected engine to this sample generator as well as to explicit text/crop, Original-format, and batch cases.
 
 The repository fixture `src-tauri/tests/fixtures/export-renderer-baseline/text-crop.json` exercises a rotated crop, blurred background, inset/shadow, mixed Japanese/English text, two anchors, font weights, opacity, and photo-relative placement. Pair it with `png-1440-srgb.json` and the documented `jellyfish.jpg` source to regenerate this case. The current baseline uses the local system's Arial and fallback fonts; cross-OS typography comparisons must use an identical redistributable font file and record its checksum.
 
@@ -49,12 +51,74 @@ To reproduce the local 24 MP / 45 MP measurements on macOS, use the repeatable w
 
 ```sh
 scripts/export-renderer-baseline.sh \
-  scripts/media/fixtures/jellyfish.jpg /tmp/lustra-export-baseline 5
+  scripts/media/fixtures/jellyfish.jpg /tmp/lustra-export-baseline-legacy 5 legacy
+scripts/export-renderer-baseline.sh \
+  scripts/media/fixtures/jellyfish.jpg /tmp/lustra-export-baseline-rust 5 rust
 ```
 
 Run it from any working directory. The script requires macOS, `sips`, Rust/Cargo, and a repository checkout; no generated images are added to Git.
 
 Record alongside every comparison: git SHA, OS/version, CPU architecture, Rust toolchain, input SHA-256, JSON job settings, selected font file and SHA-256, output format/quality/size, wall time, peak resident memory, and output byte size. Compare dimensions and geometry exactly; compare pixels/SSIM for raster output, and inspect metadata separately. Do not use encoded file hashes as an image-quality metric.
+
+### Initial shared-core comparison (macOS)
+
+On 2026-11-29, the same `jellyfish.jpg` fixture, JSON settings, and local system fonts were rendered with the legacy CoreGraphics path and `lustra-core`. The 1440-short-edge output dimensions matched at 2165 × 1441. FFmpeg SSIM / PSNR results were:
+
+| Case | SSIM | PSNR | Notes |
+|---|---:|---:|---|
+| Plain black frame, no crop or text, Original PNG | 0.9941 | 47.15 dB | Main image geometry and resize |
+| Black frame, rotated crop, no text, 1440 PNG | 0.9676 | 31.69 dB | Includes crop, rotation, scaling and frame geometry |
+| Blurred frame, rotated crop, no text, 1440 PNG | 0.9665 | 32.09 dB | Same fixture with blurred background enabled |
+| Full text/crop fixture, blurred frame, 1440 PNG | 0.9574 | 26.34 dB | Also includes two text overlays, inset and shadow |
+
+The un-cropped base case is close. Crop/rotation and typography/interpolation account for larger pixel differences, while the blur implementation has its own bounded CPU kernel and does not reproduce CoreGraphics sampling exactly. The comparison images were inspected at full size and show similar overall composition, but this is not yet a cross-platform golden-image acceptance result. The values are diagnostic only; no passing threshold has been selected. Re-run both engines on the same machine after renderer changes and investigate any geometry changes or visually significant difference before switching production export.
+
+## Shared-core comparison after resize and reduced-JPEG optimization
+
+On the same Apple M2/macOS 26.6.2 setup, the current core was measured five times per case on the generated 24 MP and 45 MP JPEG fixtures. The source dimensions below match the legacy canvas dimensions exactly. Text/crop PNG comparisons against the legacy outputs produce SSIM 0.9612 / PSNR 26.36 dB at 24 MP and SSIM 0.9538 / PSNR 25.65 dB at 45 MP. The 45 MP JPEG uses reduced-IDCT decoding for this short-edge export; the detail difference is visible in the similarity scores, while frame and photo placement remain aligned. These are macOS diagnostic comparisons, not approved cross-platform thresholds.
+
+The text/crop fixture requested Arial. Font source reporting from the Rust shaped runs resolved these files on the measurement Mac:
+
+| Font file used by shaped glyphs | SHA-256 |
+|---|---|
+| `/System/Library/Fonts/Supplemental/Arial.ttf` | `525979822591a3447cfc49d943d6f7683508e25543407871c0ed8fed05fd2bd9` |
+| `/System/Library/AssetsV2/com_apple_MobileAsset_Font8/86ba2c91f017a3749571a82f2c6d890ac7ffb2fb.asset/AssetData/PingFang.ttc` | `9ff3ce9439fe285cdabb46f9ceb46b1ac58f1ca07e6f4a764e8286db621a0af9` |
+| `/System/Library/Fonts/ヒラギノ角ゴシック W4.ttc` | `e1ee608f584acdaffc898efac7e2c9fa1c19457474bf215f6b7031ca720993d1` |
+| `/System/Library/Fonts/SFNS.ttf` | `2bfd40dc72e6759e248f82a52a40d551338979fffc9b5c070e685b4b7ad19e66` |
+
+The baseline script asks the Rust adapter to report glyph-resolved font files and stores their paths and checksums in `environment.txt`. These macOS system-font files cannot serve as cross-OS goldens; the cross-platform font comparison must use the same redistributable fixture font on every runner.
+
+The same fixture was rendered once through both engines for the nine frame samples. All canvas dimensions matched; the table records SSIM after the Edge Stretch alpha-composite correction. The images were inspected at full size. Remaining Ambient Gradient and Edge Stretch differences come from their bounded color-sampling and blur kernels, so those effects still need review on more source images before cutover.
+
+| Frame sample | Dimensions | SSIM |
+|---|---:|---:|
+| White | 2165 × 1441 | 0.9835 |
+| Soft White | 2165 × 1441 | 0.9837 |
+| Black | 2165 × 1441 | 0.9911 |
+| Soft Black | 2165 × 1441 | 0.9907 |
+| Custom | 2165 × 1441 | 0.9855 |
+| Blurred | 2165 × 1441 | 0.9900 |
+| Ambient Gradient | 2165 × 1441 | 0.9500 |
+| Edge Stretch | 2165 × 1441 | 0.9312 |
+| Portrait Card | 1440 × 1800 | 0.9878 |
+
+For text/crop PNG, the five cold one-request runs have a median of 0.51 s (0.50–0.52 s) at 24 MP and 0.50 s (0.49–0.50 s) at 45 MP. The Phase 1 legacy medians were 0.21 s in both cases. The Rust CLI starts a new process and loads system fonts for every measured request; the production adapter retains its shaped-font database per worker thread. The batch figures below therefore describe the warmed renderer loop more closely.
+
+| Workload | Input | Legacy wall time | Rust core wall time (median, range) | Legacy max RSS | Rust core max RSS | Rust CPU use (median) |
+|---|---:|---:|---:|---:|---:|---:|
+| Same-source batch, 10 | 24 MP | 1.70 s | 1.91 s (1.87–1.94) | 194,854,912 B | 120,422,400 B | 91.1% |
+| Same-source batch, 30 | 24 MP | 5.02 s | 4.96 s (4.95–4.97) | 257,916,928 B | 114,753,536 B | 101.4% |
+| Same-source batch, 100 | 24 MP | 16.68 s | 15.67 s (15.64–15.72) | 257,982,464 B | 116,736,000 B | 105.7% |
+| Same-source batch, 10 | 45 MP | 1.69 s | 1.85 s (1.83–1.86) | 160,104,448 B | 78,249,984 B | 89.8% |
+| Same-source batch, 30 | 45 MP | 4.95 s | 4.81 s (4.79–4.82) | 213,876,736 B | 80,330,752 B | 99.8% |
+| Same-source batch, 100 | 45 MP | 16.33 s | 15.14 s (15.11–15.16) | 214,204,416 B | 87,703,552 B | 104.0% |
+| Mixed-source batch, 100 | mixed 24 / 45 MP | 16.68 s | 15.82 s (15.79–15.86) | 257,048,576 B | 206,110,720 B | 105.3% |
+
+The legacy batch values are Phase 1 five-run medians; this table reports five Rust runs and shows the legacy peak RSS from the recorded run. Rust's 100-item loop is 6.1% faster for 24 MP and 7.3% faster for 45 MP in these measurements. Peak RSS is 54.8% lower at 24 MP and 59.1% lower at 45 MP. The repeated-source batches cycle the same photo and do not represent 100 unique files.
+
+The Rust measurement run's `environment.txt` records base commit `3ecfee9692a86721a5a1cf1fb3936c70e96a329a`; the Phase 2 renderer sources were uncommitted changes on that base at measurement time. The raw five-run logs and images are retained under `/tmp/lustra-export-rust-final` on the developer machine and are not repository artifacts.
+
+Original-size output dimensions also match the legacy measurements: 7,895 × 5,264 for 24 MP and 9,869 × 7,895 for 45 MP. Five-run Rust PNG medians are 0.43 s / 507,641,856 B RSS / 18,581,532 output bytes (24 MP) and 0.72 s / 929,628,160 B / 29,657,473 bytes (45 MP). The legacy PNG medians were 1.03 s / 618,954,752 B / 23,505,324 bytes and 1.82 s / 1,130,561,536 B / 38,726,429 bytes, respectively. Original JPEG medians are 0.63 s and 1.10 s; lossy WebP medians are 2.00 s and 3.59 s. Rust WebP peak RSS reached 657,932,288 B at 24 MP and 1,220,132,864 B at 45 MP, above the legacy values of 487,178,240 B and 892,911,616 B. This is a known encoder memory cost: bundled libwebp imports the full RGBA canvas into its internal picture buffer. Its low-memory mode was tested at 45 MP; it reduced maximum RSS by only about 2.5% and increased wall time from 3.59 s to 6.33 s, so it is not enabled. This needs another look before the production cutover, especially for memory-constrained devices.
 
 ## Measurement protocol
 
