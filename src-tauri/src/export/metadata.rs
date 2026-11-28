@@ -182,48 +182,6 @@ pub fn attach_exif(
     }
 }
 
-pub fn webp_with_profile(
-    original: Vec<u8>,
-    width: u32,
-    height: u32,
-    profile: &[u8],
-) -> Result<Vec<u8>, String> {
-    if !original.starts_with(b"RIFF") || original.get(8..12) != Some(b"WEBP") {
-        return Err("The WebP encoder produced an invalid file.".to_owned());
-    }
-    if original.get(12..16) == Some(b"VP8X") {
-        if original.len() < 30 {
-            return Err("The WebP encoder produced an invalid extended file.".to_owned());
-        }
-        let mut bytes = original;
-        if !profile.is_empty() && bytes[20] & 0x20 == 0 {
-            let mut icc_chunk = Vec::new();
-            push_webp_chunk(&mut icc_chunk, b"ICCP", profile)?;
-            bytes.splice(30..30, icc_chunk);
-            bytes[20] |= 0x20;
-        }
-        set_riff_length(&mut bytes)?;
-        return Ok(bytes);
-    }
-    // libwebp can choose lossy VP8 or lossless VP8L for RGBA input.
-    let pixel_chunk = original.get(12..16);
-    if pixel_chunk != Some(b"VP8 ") && pixel_chunk != Some(b"VP8L") {
-        return Err("The WebP encoder produced an unexpected pixel chunk.".to_owned());
-    }
-    let mut bytes = b"RIFF\0\0\0\0WEBP".to_vec();
-    let mut header = [0; 10];
-    header[0] = if profile.is_empty() { 0 } else { 0x20 };
-    header[4..7].copy_from_slice(&(width - 1).to_le_bytes()[..3]);
-    header[7..10].copy_from_slice(&(height - 1).to_le_bytes()[..3]);
-    push_webp_chunk(&mut bytes, b"VP8X", &header)?;
-    if !profile.is_empty() {
-        push_webp_chunk(&mut bytes, b"ICCP", profile)?;
-    }
-    bytes.extend(&original[12..]);
-    set_riff_length(&mut bytes)?;
-    Ok(bytes)
-}
-
 fn push_webp_chunk(bytes: &mut Vec<u8>, name: &[u8; 4], payload: &[u8]) -> Result<(), String> {
     let length = u32::try_from(payload.len()).map_err(|_| "A WebP chunk is too large.")?;
     bytes.extend(name);
