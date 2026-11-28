@@ -25,7 +25,9 @@ The app adapter must resolve metadata templates and corrections before passing t
 | `moxcms` 0.8.1 | ICC profile parsing and CPU color transforms; SIMD paths are selected by target features | BSD-3-Clause OR Apache-2.0 / Rust 1.85 |
 | `webp` 0.3.1 + `libwebp-sys` 0.9.6 | Lossy WebP quality control; `image`'s WebP encoder is lossless-only. The binding is MIT and bundled libwebp source is BSD-3-Clause. | MIT OR Apache-2.0 / wrapper MSRV not declared |
 
-The core declares Rust 1.89 because `cosmic-text` sets that minimum. JPEG reduced decoding uses an eighth-, quarter-, half-, or full-resolution IDCT chosen from the requested output and crop; EXIF orientation and full source dimensions are preserved separately for geometry. SIMD Lanczos resizing is used for the photo-to-canvas step and selects supported CPU extensions at runtime; the pixel comparison remains close to the prior Lanczos path. `tiny-skia` was not added because the renderer uses `image` buffers and focused CPU operations. Rayon and `sysinfo` remain deferred: the app's existing job manager limits concurrency, and parallel work should be added only after measuring complete multi-photo exports.
+The core declares Rust 1.89 because `cosmic-text` sets that minimum. JPEG reduced decoding uses an eighth-, quarter-, half-, or full-resolution IDCT chosen from the requested output and crop; EXIF orientation and full source dimensions are preserved separately for geometry. SIMD Lanczos resizing is used for the photo-to-canvas step and selects supported CPU extensions at runtime; the pixel comparison remains close to the prior Lanczos path. `tiny-skia` was not added because the renderer uses `image` buffers and focused CPU operations. Rayon remains deferred: the app's existing job manager bounds complete-image parallelism, and per-image pixel operations are already SIMD-accelerated.
+
+The Tauri adapter uses `sysinfo` 0.38.4 to query available memory before selecting one or two concurrent image jobs. It stays outside `lustra-core`; the core does not inspect host resources or manage scheduling.
 
 `webp` builds bundled C source through `cc`. Native builds need a C compiler; cross-compiling needs a compiler for the target triple. No system WebP codec is loaded at runtime.
 
@@ -37,6 +39,7 @@ From the repository root:
 cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo test --manifest-path src-tauri/Cargo.toml -p lustra-core
 cargo clippy --manifest-path src-tauri/Cargo.toml -p lustra-core --all-targets -- -D warnings
+cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
 ```
 
 Linux core tests should run on a Linux runner with its standard C build tools installed. A macOS cross-check needs a target C compiler for bundled libwebp; installing only the Rust target is not sufficient.
@@ -54,4 +57,6 @@ The wrapper stores machine details, input hashes, per-run wall time, CPU time, p
 
 ## Migration status
 
-This crate is an implementation work in progress. The current Tauri export command still calls the legacy macOS renderer, and Windows export has not yet been connected. Cross-platform pixel comparisons, the full metadata integration, the production cutover, and removal of Objective-C are later migration tasks. Do not treat the core unit tests as proof of macOS/Windows feature parity until those comparisons and application tests pass.
+The production Tauri export command on macOS and Windows now calls the shared Rust core. The adapter keeps IPC, destination authorization, job lifecycle, progress, cancellation, output-file safety, and EXIF filtering in the app. The prior Objective-C renderer remains temporarily available to the macOS comparison tools and is scheduled for removal in Phase 4. Linux core tests run in CI; Linux desktop packaging and app UI are outside this migration.
+
+The app integration tests render real JPEG, PNG, and WebP outputs from Unicode paths, decode each output again, and verify metadata corrections and privacy filtering. Cross-platform core tests run on macOS, Windows, and Linux, while Tauri app tests run on macOS, Windows, and through the existing Linux validation job. Windows physical-device UI/export verification remains a separate manual check.

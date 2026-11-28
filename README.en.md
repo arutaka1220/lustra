@@ -60,11 +60,11 @@ See more of the editor and its controls:
 
 ## Platforms and current limitations
 
-- **macOS 13 and later:** Distributed as a DMG. JPEG and PNG export are available; WebP export requires the encoder in the build environment.
-- **Windows 11 x64 and later:** An NSIS installer is configured. Native image export is currently available on macOS only.
-- **Linux:** Not currently a distribution target.
+- **macOS 13 and later:** Distributed as a DMG. JPEG, PNG, and WebP exports use the shared Rust renderer.
+- **Windows 11 x64 and later:** An NSIS installer is configured. JPEG, PNG, and WebP exports use the same shared Rust renderer.
+- **Linux:** Not a desktop distribution target. The Rust export core is built and tested in CI.
 
-Lustra is in Beta. Signing and notarization, automatic updates, and Windows image export are among the features that are unavailable or still in progress. Check [GitHub Releases](https://github.com/arutaka1220/lustra/releases) for available builds.
+Lustra is in Beta. Signing and notarization and automatic updates are among the features that are unavailable or still in progress. Check [GitHub Releases](https://github.com/arutaka1220/lustra/releases) for available builds.
 
 ## Development
 
@@ -82,6 +82,6 @@ bun run test:e2e
 bun run test:rust
 ```
 
-WebP export on macOS requires Homebrew's `webp` package. See [Contributing](CONTRIBUTING.md), the [requirements](Lustra_requirements.md), and the [design specification](Lustra_design_spec.md) for details.
+The export core bundles its WebP encoder and does not require an OS-installed codec at runtime. See [Contributing](CONTRIBUTING.md), the [requirements](Lustra_requirements.md), and the [design specification](Lustra_design_spec.md) for details.
 
 See the [Rust export core guide](src-tauri/crates/lustra-core/README.md) for its architecture, dependency choices, and test commands.

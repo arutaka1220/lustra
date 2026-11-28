@@ -15,29 +15,82 @@ use tauri_plugin_fs::FsExt;
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(all(test, target_os = "macos"))]
+use macos as platform;
 mod metadata;
 mod rust_core;
 #[cfg(target_os = "macos")]
-use macos as platform;
+fn legacy_available(format: ExportFormat) -> bool {
+    macos::available(format)
+}
 
 #[cfg(not(target_os = "macos"))]
-mod platform {
-    use super::{ExportFormat, ExportJob, ExportSettings, Path};
+fn legacy_available(_: ExportFormat) -> bool {
+    false
+}
 
-    pub fn available(_: ExportFormat) -> bool {
-        false
-    }
+#[cfg(target_os = "macos")]
+fn legacy_render(
+    path: &Path,
+    job: &ExportJob,
+    settings: &ExportSettings,
+) -> Result<Vec<u8>, String> {
+    macos::render(path, job, settings)
+}
 
-    pub fn memory_bytes() -> u64 {
-        0
-    }
+#[cfg(not(target_os = "macos"))]
+fn legacy_render(_: &Path, _: &ExportJob, _: &ExportSettings) -> Result<Vec<u8>, String> {
+    Err("The legacy renderer is only available on macOS.".to_owned())
+}
 
-    pub fn render(_: &Path, _: &ExportJob, _: &ExportSettings) -> Result<Vec<u8>, String> {
-        Err("Native image export is unavailable on this platform.".to_owned())
+fn available_memory_bytes() -> u64 {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    system.available_memory()
+}
+
+fn export_worker_count(
+    job_count: usize,
+    original_size: bool,
+    cpu_count: usize,
+    available_memory: u64,
+) -> usize {
+    if original_size || cpu_count < 6 || available_memory < 12 * 1024 * 1024 * 1024 {
+        1
+    } else {
+        job_count.min(2)
     }
 }
 
-/// Render a documentation sample through the same native renderer used by batch export.
+#[cfg(test)]
+mod export_worker_tests {
+    use super::export_worker_count;
+
+    const PLENTY_OF_MEMORY: u64 = 16 * 1024 * 1024 * 1024;
+
+    #[test]
+    fn full_resolution_exports_are_serial() {
+        assert_eq!(export_worker_count(50, true, 12, PLENTY_OF_MEMORY), 1);
+    }
+
+    #[test]
+    fn short_edge_exports_are_serial_on_small_cpu_or_memory_budgets() {
+        assert_eq!(export_worker_count(50, false, 4, PLENTY_OF_MEMORY), 1);
+        assert_eq!(
+            export_worker_count(50, false, 12, 8 * 1024 * 1024 * 1024),
+            1
+        );
+    }
+
+    #[test]
+    fn short_edge_export_parallelism_is_capped_at_two() {
+        assert_eq!(export_worker_count(1, false, 12, PLENTY_OF_MEMORY), 1);
+        assert_eq!(export_worker_count(2, false, 12, PLENTY_OF_MEMORY), 2);
+        assert_eq!(export_worker_count(50, false, 12, PLENTY_OF_MEMORY), 2);
+    }
+}
+
+/// Render a documentation sample through the legacy renderer for baseline comparisons.
 /// This entry point is used by the developer-only CLI and is not registered as a Tauri command.
 pub fn render_documentation_example(source: PathBuf, job_json: &str) -> Result<Vec<u8>, String> {
     let settings_json = serde_json::json!({
@@ -57,7 +110,7 @@ pub fn render_documentation_example(source: PathBuf, job_json: &str) -> Result<V
     render_export_example(source, job_json, &settings_json)
 }
 
-/// Render one explicit export job through the production renderer for baseline tooling.
+/// Render one explicit export job through the legacy renderer for baseline comparisons.
 /// This entry point is developer-only and is not registered as a Tauri command.
 pub fn render_export_example(
     source: PathBuf,
@@ -66,7 +119,7 @@ pub fn render_export_example(
 ) -> Result<Vec<u8>, String> {
     let settings: ExportSettings =
         serde_json::from_str(settings_json).map_err(|error| error.to_string())?;
-    if !platform::available(settings.format) {
+    if !legacy_available(settings.format) {
         return Err(format!(
             "Native {:?} export is unavailable on this platform.",
             settings.format
@@ -75,7 +128,7 @@ pub fn render_export_example(
     let job: ExportJob = serde_json::from_str(job_json).map_err(|error| error.to_string())?;
     let mut job = job;
     job.path = source.clone();
-    let bytes = platform::render(&source, &job, &settings)?;
+    let bytes = legacy_render(&source, &job, &settings)?;
     match metadata::filtered_exif(&source, &settings, &job.metadata)? {
         Some(metadata) => metadata::attach_exif(bytes, metadata, settings.format),
         None => Ok(bytes),
@@ -496,14 +549,187 @@ pub struct ExportCapabilities {
 
 #[tauri::command]
 pub fn get_export_capabilities() -> ExportCapabilities {
-    let formats = [ExportFormat::Jpeg, ExportFormat::Png, ExportFormat::Webp]
-        .into_iter()
-        .filter(|format| platform::available(*format))
-        .collect::<Vec<_>>();
+    let formats = vec![ExportFormat::Jpeg, ExportFormat::Png, ExportFormat::Webp];
     ExportCapabilities {
         metadata_formats: formats.clone(),
         icc_formats: formats.clone(),
         formats,
+    }
+}
+
+#[cfg(test)]
+mod rust_engine_tests {
+    use super::*;
+    use exif::{experimental::Writer, Field, In, Reader, Tag, Value};
+    use std::{
+        io::Cursor,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    const SOURCE_PNG: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x02, 0x08, 0x02, 0x00, 0x00, 0x00, 0x12,
+        0x16, 0xf1, 0x4d, 0x00, 0x00, 0x00, 0x11, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8,
+        0xcf, 0xc0, 0x00, 0x41, 0x30, 0xfa, 0x3f, 0x03, 0x00, 0x3e, 0xd5, 0x05, 0xfb, 0xa8, 0x2e,
+        0x2f, 0x4d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+    struct ScratchDirectory(PathBuf);
+
+    impl ScratchDirectory {
+        fn new() -> Self {
+            let nonce = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "lustra-rust-export-写真-{}-{nonce}",
+                std::process::id()
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for ScratchDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn job(path: PathBuf) -> ExportJob {
+        serde_json::from_value(serde_json::json!({
+            "id": "cross-platform-export",
+            "path": path,
+            "frame": {
+                "style": "white",
+                "canvasLayout": "standard",
+                "top": 12.0,
+                "bottom": 12.0,
+                "left": 12.0,
+                "right": 12.0,
+                "blurStrength": 20.0,
+                "backgroundBrightness": 100.0,
+                "showInset": true,
+                "showShadow": true
+            },
+            "text": [{
+                "text": "写真 Lustra",
+                "anchor": "bottom-center",
+                "x": 0.0,
+                "y": -2.0,
+                "size": 12.0,
+                "fontFamily": "Arial",
+                "weight": 700,
+                "color": "#202020",
+                "opacity": 90.0
+            }]
+        }))
+        .unwrap()
+    }
+
+    fn settings(format: ExportFormat) -> ExportSettings {
+        ExportSettings {
+            format,
+            size: ExportSize::Original(OriginalSize::Original),
+            quality: 90,
+            keep_camera: true,
+            keep_lens: false,
+            keep_exposure: false,
+            keep_date: false,
+            keep_gps: false,
+            keep_serial: false,
+            apply_metadata_corrections: true,
+            color_space: ColorSpace::Srgb,
+        }
+    }
+
+    fn source_with_exif() -> Vec<u8> {
+        let fields = [
+            (
+                Tag::Make,
+                In::PRIMARY,
+                Value::Ascii(vec![b"NIKON".to_vec()]),
+            ),
+            (
+                Tag::Model,
+                In::PRIMARY,
+                Value::Ascii(vec![b"Old Camera".to_vec()]),
+            ),
+            (
+                Tag::BodySerialNumber,
+                In::PRIMARY,
+                Value::Ascii(vec![b"private-serial".to_vec()]),
+            ),
+            (
+                Tag::GPSLatitudeRef,
+                In::PRIMARY,
+                Value::Ascii(vec![b"N".to_vec()]),
+            ),
+        ]
+        .into_iter()
+        .map(|(tag, ifd_num, value)| Field {
+            tag,
+            ifd_num,
+            value,
+        })
+        .collect::<Vec<_>>();
+        let mut writer = Writer::new();
+        for field in &fields {
+            writer.push_field(field);
+        }
+        let mut payload = Cursor::new(Vec::new());
+        writer.write(&mut payload, false).unwrap();
+        metadata::attach_exif(SOURCE_PNG.to_vec(), payload.into_inner(), ExportFormat::Png).unwrap()
+    }
+
+    #[test]
+    fn rust_renderer_is_advertised_for_every_export_format() {
+        assert_eq!(
+            get_export_capabilities().formats,
+            [ExportFormat::Jpeg, ExportFormat::Png, ExportFormat::Webp]
+        );
+    }
+
+    #[test]
+    fn shared_export_path_renders_unicode_jobs_and_applies_metadata_privacy_for_every_format() {
+        let directory = ScratchDirectory::new();
+        let source_path = directory.0.join("旅行写真.png");
+        let source = source_with_exif();
+        fs::write(&source_path, &source).unwrap();
+        let export_job = job(source_path.clone());
+
+        for format in [ExportFormat::Jpeg, ExportFormat::Png, ExportFormat::Webp] {
+            let export_settings = settings(format);
+            let pixels = rust_core::render(&source_path, &export_job, &export_settings).unwrap();
+            let filtered = metadata::filtered_exif(
+                &source_path,
+                &export_settings,
+                &MetadataCorrections {
+                    camera: Some("NIKON New Camera".to_owned()),
+                    lens: None,
+                },
+            )
+            .unwrap()
+            .unwrap();
+            let output = metadata::attach_exif(pixels, filtered, format).unwrap();
+            let output_path = directory.0.join(format!("出力.{}", format.extension()));
+            fs::write(&output_path, &output).unwrap();
+            assert_eq!(fs::read(&source_path).unwrap(), source);
+
+            let decoded = lustra_core::decoder::decode_reader(Cursor::new(output)).unwrap();
+            assert!(decoded.width() > 0 && decoded.height() > 0);
+            let parsed = Reader::new()
+                .read_from_container(&mut Cursor::new(fs::read(output_path).unwrap()))
+                .unwrap();
+            assert!(matches!(
+                &parsed.get_field(Tag::Model, In::PRIMARY).unwrap().value,
+                Value::Ascii(values) if values[0] == b"New Camera"
+            ));
+            assert!(parsed
+                .get_field(Tag::BodySerialNumber, In::PRIMARY)
+                .is_none());
+            assert!(parsed.get_field(Tag::GPSLatitudeRef, In::PRIMARY).is_none());
+        }
     }
 }
 
@@ -652,9 +878,6 @@ pub fn begin_export(
     if unique_ids.len() != jobs.len() {
         return Err("The export batch contains duplicate job IDs.".to_owned());
     }
-    if !platform::available(settings.format) {
-        return Err("This output format is unavailable on this computer.".to_owned());
-    }
     if matches!(settings.size, ExportSize::ShortEdge(edge) if ![720, 1080, 1440, 2160].contains(&edge))
     {
         return Err("The short edge needs to be 720, 1080, 1440, or 2160 pixels.".to_owned());
@@ -767,7 +990,7 @@ fn render_one(
         return Err("The source is not a supported image file.".to_owned());
     }
 
-    let bytes = platform::render(&source, job, settings)?;
+    let bytes = rust_core::render(&source, job, settings)?;
     if status.load(Ordering::Acquire) != RUNNING {
         return Ok(None);
     }
@@ -801,14 +1024,12 @@ fn run_export(
     run_id: &str,
 ) {
     let cpu_count = std::thread::available_parallelism().map_or(1, usize::from);
-    let worker_count = if matches!(settings.size, ExportSize::Original(_))
-        || cpu_count < 6
-        || platform::memory_bytes() < 12 * 1024 * 1024 * 1024
-    {
-        1
-    } else {
-        jobs.len().min(2)
-    };
+    let worker_count = export_worker_count(
+        jobs.len(),
+        matches!(settings.size, ExportSize::Original(_)),
+        cpu_count,
+        available_memory_bytes(),
+    );
     let next_job = AtomicUsize::new(0);
     let (sent, received) = mpsc::channel();
     let mut written = Vec::new();

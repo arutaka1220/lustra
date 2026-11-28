@@ -2,11 +2,11 @@
 
 Phase 1 records the behavior of the renderer that ships before the Rust core migration. This document is the comparison contract for later renderer work.
 
-## Current implementation
+## Phase 1 implementation before the core cutover
 
 The export command and batch lifecycle live in `src-tauri/src/export.rs`. They own destination grants, single-run registration, progress, cancellation, collision-safe output creation, cleanup, and retry results. Shared layout calculations also live there. `src-tauri/src/export/metadata.rs` parses and attaches EXIF/XMP metadata.
 
-Pixel rendering is macOS-only: `src-tauri/src/export/macos.rs` calls the Objective-C implementation in `src-tauri/src/export/macos.m`. It uses CoreGraphics, CoreText, ImageIO, and optionally statically linked libwebp/sharpyuv discovered by `build.rs`. Other targets report that export is unavailable. The renderer has no independent core crate today.
+Before the Phase 3 cutover, pixel rendering was macOS-only: `src-tauri/src/export/macos.rs` called the Objective-C implementation in `src-tauri/src/export/macos.m`. It used CoreGraphics, CoreText, ImageIO, and optionally statically linked libwebp/sharpyuv discovered by `build.rs`. Windows reported that export was unavailable. This section describes the Phase 1 baseline, not the current production renderer.
 
 ### Existing output surface
 
@@ -178,4 +178,4 @@ These numbers are a renderer baseline, not a full application throughput matrix:
 
 ## Known compatibility boundary
 
-Windows is an existing Tauri build target but its current export backend returns unavailable. Linux desktop packaging is outside the current support surface. macOS output is therefore the only current renderer baseline; cross-OS output comparison begins only after the common renderer exists.
+The Phase 3 production export path uses `lustra-core` on macOS and Windows. The Objective-C implementation remains available only to macOS baseline tooling and comparison tests until Phase 4 removes it. Linux desktop packaging is outside the current support surface; Linux validates the shared core and the existing headless app test path in CI. The performance and image comparisons above document macOS legacy-to-Rust behavior; cross-OS system-font output has not been measured on Windows hardware.
