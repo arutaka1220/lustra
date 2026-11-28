@@ -60,11 +60,11 @@ Lustraは、現像済みの写真を読み込み、フレームや余白、EXIF�
 
 ## 対応環境と現在の制限
 
-- **macOS 13以降:** DMGで配布します。JPEG・PNGの書き出しに対応し、WebPはビルド環境にエンコーダーがある場合に利用できます。
-- **Windows 11 x64以降:** NSISインストーラーを構成しています。ネイティブ画像書き出しは現在macOSのみ対応です。
-- **Linux:** 現在の配布対象ではありません。
+- **macOS 13以降:** DMGで配布します。JPEG・PNG・WebPの書き出しには共通Rustエンジンを使用します。
+- **Windows 11 x64以降:** NSISインストーラーを構成しており、JPEG・PNG・WebPの書き出しに共通Rustエンジンを使用します。
+- **Linux:** デスクトップアプリの配布対象ではありません。Rust書き出しコアのビルドとテストをCIで実施します。
 
-アプリはBetaとして開発中です。署名・Notarization、自動更新、Windowsでの画像書き出しなど、未提供または未完了の機能があります。利用可能なビルドは[GitHub Releases](https://github.com/arutaka1220/lustra/releases)で確認してください。
+アプリはBetaとして開発中です。署名・Notarizationと自動更新など、未提供または未完了の機能があります。利用可能なビルドは[GitHub Releases](https://github.com/arutaka1220/lustra/releases)で確認してください。
 
 ## 開発
 
@@ -82,6 +82,6 @@ bun run test:e2e
 bun run test:rust
 ```
 
-macOSのWebP書き出しにはHomebrewの`webp`パッケージが必要です。詳しくは[開発への参加](CONTRIBUTING.md)、[要件定義書](Lustra_requirements.md)、[デザイン仕様書](Lustra_design_spec.md)をご覧ください。
+書き出しコアはWebPエンコーダーをアプリに同梱するため、実行時にOS側のコーデックを必要としません。詳しくは[開発への参加](CONTRIBUTING.md)、[要件定義書](Lustra_requirements.md)、[デザイン仕様書](Lustra_design_spec.md)をご覧ください。
 
 Rust書き出しコアの構成、採用ライブラリ、テスト方法は[コア開発ガイド](src-tauri/crates/lustra-core/README.md)を参照してください。

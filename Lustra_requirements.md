@@ -618,4 +618,5 @@ RAW現像や明るさ調整・色調整などの編集機能は搭載しない�
 - `image`、`cosmic-text`、`moxcms`を画像I/O・文字シェーピング・ICC変換に使用する。非可逆WebPの品質設定にはbundled libwebpを使う。選定理由、ライセンス、Rust MSRV、テスト手順は`src-tauri/crates/lustra-core/README.md`を正とする。
 - ICC付き画像はsRGB作業色空間で合成する。sRGB出力はsRGBへ変換し、Original出力は入力の対応RGBプロファイルへ変換してそのICCを埋め込む。不正ICCと未対応色空間は誤ったプロファイルを黙って付けず、エラーにする。
 - ユーザー向けフォント選択は従来どおりシステムインストール済みフォントを使う。書き出しコアはテキストシェーピングとフォールバックを行い、UIフォントとは別に扱う。
-- この追補時点ではRustコアとファイル単位のテスト基盤を追加済みで、コアのビルド・単体テスト・ClippyをmacOS / Windows / LinuxのCIマトリクスに追加している。本番ExportはまだmacOSのObjective-C描画を使用し、Windowsの書き出しは未対応である。機能・画質・性能比較、本番切替、Objective-C削除、Windows実機検証は後続フェーズで完了確認する。
+- Phase 2でRustコア、macOS旧エンジンとの比較基盤、24MP / 45MPの画像比較・性能記録、macOS / Windows / LinuxのコアCIを追加した。Phase 3ではmacOS・Windowsの本番ExportをRustコアへ切り替え、Tauri層の保存先権限、ジョブ進捗、キャンセル、出力保護とEXIF処理を維持する。空きメモリに基づき複数書き出しの並列数を制御する。Windows / macOSのアプリテストCIとLinuxのRust・統合テストを行う。
+- macOS Objective-CエンジンはPhase 4で削除するまでは比較用に残すが、本番Exportからは呼び出さない。Windows実機でのUIを含む手動確認はこのPRでは実施できていないため、正式な実機確認として別途記録する。
