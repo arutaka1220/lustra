@@ -3,7 +3,7 @@ use std::{env, fs, path::PathBuf};
 fn main() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let source = args.next().ok_or(
-        "usage: export-renderer-baseline-case <source> <job.json> <settings.json> <output> [count] [legacy|rust]",
+        "usage: export-renderer-baseline-case <source> <job.json> <settings.json> <output> [count]",
     )?;
     let job = args.next().ok_or("missing job.json")?;
     let settings = args.next().ok_or("missing settings.json")?;
@@ -13,15 +13,11 @@ fn main() -> Result<(), String> {
         .map(|value| value.parse::<usize>().map_err(|error| error.to_string()))
         .transpose()?
         .unwrap_or(1);
-    let engine = args.next().unwrap_or_else(|| "legacy".to_owned());
     if args.next().is_some() {
         return Err("unexpected extra argument".to_owned());
     }
     if count == 0 || count > 1_000 {
         return Err("count must be between 1 and 1000".to_owned());
-    }
-    if !matches!(engine.as_str(), "legacy" | "rust") {
-        return Err("engine must be legacy or rust".to_owned());
     }
 
     let source = PathBuf::from(source);
@@ -74,11 +70,7 @@ fn main() -> Result<(), String> {
     }
     for index in 0..count {
         let source = sources[index % sources.len()].clone();
-        let bytes = match engine.as_str() {
-            "legacy" => lustra_lib::render_export_example(source, &job, &settings)?,
-            "rust" => lustra_lib::render_export_core_example(source, &job, &settings)?,
-            _ => unreachable!("engine is validated above"),
-        };
+        let bytes = lustra_lib::render_export_core_example(source, &job, &settings)?;
         let destination = if count == 1 {
             output.clone()
         } else {

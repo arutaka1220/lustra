@@ -619,4 +619,4 @@ RAW現像や明るさ調整・色調整などの編集機能は搭載しない�
 - ICC付き画像はsRGB作業色空間で合成する。sRGB出力はsRGBへ変換し、Original出力は入力の対応RGBプロファイルへ変換してそのICCを埋め込む。不正ICCと未対応色空間は誤ったプロファイルを黙って付けず、エラーにする。
 - ユーザー向けフォント選択は従来どおりシステムインストール済みフォントを使う。書き出しコアはテキストシェーピングとフォールバックを行い、UIフォントとは別に扱う。
 - Phase 2でRustコア、macOS旧エンジンとの比較基盤、24MP / 45MPの画像比較・性能記録、macOS / Windows / LinuxのコアCIを追加した。Phase 3ではmacOS・Windowsの本番ExportをRustコアへ切り替え、Tauri層の保存先権限、ジョブ進捗、キャンセル、出力保護とEXIF処理を維持する。空きメモリに基づき複数書き出しの並列数を制御する。Windows / macOSのアプリテストCIとLinuxのRust・統合テストを行う。
-- macOS Objective-CエンジンはPhase 4で削除するまでは比較用に残すが、本番Exportからは呼び出さない。Windows実機でのUIを含む手動確認はこのPRでは実施できていないため、正式な実機確認として別途記録する。
+- Phase 4でObjective-C書き出し実装・FFI・専用ビルド設定を削除し、macOS / Windowsの本番Exportを共通Rustコアに統一した。Windows CIでTauriを含むテストは通過しているが、Windows実機でのUIを含む手動確認は未実施であり、受け入れ条件の残作業として記録する。
