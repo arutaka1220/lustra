@@ -3,20 +3,34 @@ use std::{env, fs, path::PathBuf};
 
 fn main() -> Result<(), String> {
     let mut args = env::args().skip(1);
-    let source = args
-        .next()
-        .ok_or("usage: documentation-media-examples <source-photo> <output-directory>")?;
-    let output = args
-        .next()
-        .ok_or("usage: documentation-media-examples <source-photo> <output-directory>")?;
-    if args.next().is_some() {
-        return Err("unexpected extra argument".to_owned());
+    let source = args.next().ok_or(
+        "usage: documentation-media-examples <source-photo> <output-directory> [legacy|rust]",
+    )?;
+    let output = args.next().ok_or(
+        "usage: documentation-media-examples <source-photo> <output-directory> [legacy|rust]",
+    )?;
+    let engine = args.next().unwrap_or_else(|| "legacy".to_owned());
+    if !matches!(engine.as_str(), "legacy" | "rust") || args.next().is_some() {
+        return Err("expected an optional engine: legacy or rust".to_owned());
     }
     let source = PathBuf::from(source)
         .canonicalize()
         .map_err(|error| error.to_string())?;
     let output = PathBuf::from(output);
     fs::create_dir_all(&output).map_err(|error| error.to_string())?;
+    let settings = json!({
+        "format": "png",
+        "size": 1440,
+        "quality": 95,
+        "keepCamera": false,
+        "keepLens": false,
+        "keepExposure": false,
+        "keepDate": false,
+        "keepGps": false,
+        "keepSerial": false,
+        "applyMetadataCorrections": false,
+        "colorSpace": "srgb"
+    });
     let variants = [
         ("white", "white", "#ffffff"),
         ("soft-white", "softWhite", "#faf9f6"),
@@ -61,7 +75,15 @@ fn main() -> Result<(), String> {
             "text": [],
             "metadata": {}
         });
-        let bytes = lustra_lib::render_documentation_example(source.clone(), &job.to_string())?;
+        let bytes = match engine.as_str() {
+            "legacy" => lustra_lib::render_documentation_example(source.clone(), &job.to_string())?,
+            "rust" => lustra_lib::render_export_core_example(
+                source.clone(),
+                &job.to_string(),
+                &settings.to_string(),
+            )?,
+            _ => unreachable!("engine is validated above"),
+        };
         fs::write(output.join(format!("{name}.png")), bytes).map_err(|error| error.to_string())?;
     }
     Ok(())

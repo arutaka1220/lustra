@@ -21,6 +21,15 @@ pub fn render_export_example(
     export::render_export_example(source, job_json, settings_json)
 }
 
+/// Developer-only entry point for comparing the shared Rust renderer to the legacy backend.
+pub fn render_export_core_example(
+    source: std::path::PathBuf,
+    job_json: &str,
+    settings_json: &str,
+) -> Result<Vec<u8>, String> {
+    export::render_export_core_example(source, job_json, settings_json)
+}
+
 use std::path::Path;
 use tauri::Manager;
 use tauri_plugin_fs::FsExt;

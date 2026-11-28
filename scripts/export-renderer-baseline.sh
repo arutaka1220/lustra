@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 <source-photo> <output-directory> [runs]" >&2
+  echo "Usage: $0 <source-photo> <output-directory> [runs] [legacy|rust]" >&2
 }
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -10,7 +10,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 2
 fi
 
-if [[ $# -lt 2 || $# -gt 3 ]]; then
+if [[ $# -lt 2 || $# -gt 4 ]]; then
   usage
   exit 2
 fi
@@ -18,6 +18,7 @@ fi
 source_photo="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 output_directory="$2"
 runs="${3:-5}"
+engine="${4:-legacy}"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if [[ ! -f "$source_photo" ]]; then
@@ -26,6 +27,10 @@ if [[ ! -f "$source_photo" ]]; then
 fi
 if [[ ! "$runs" =~ ^[1-9][0-9]*$ ]]; then
   echo "Runs must be a positive integer." >&2
+  exit 2
+fi
+if [[ "$engine" != legacy && "$engine" != rust ]]; then
+  echo "Engine must be legacy or rust." >&2
   exit 2
 fi
 for tool in sips shasum cargo; do
@@ -46,6 +51,11 @@ cargo build --release --manifest-path "$repo_root/src-tauri/Cargo.toml" \
 renderer="$repo_root/src-tauri/target/release/documentation-media-examples"
 case_renderer="$repo_root/src-tauri/target/release/export-renderer-baseline-case"
 
+run_case() {
+  local source="$1" job="$2" settings="$3" output="$4" count="${5:-1}"
+  "$case_renderer" "$source" "$job" "$settings" "$output" "$count" "$engine"
+}
+
 printf 'date=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$output_directory/environment.txt"
 printf 'os=%s\n' "$(sw_vers -productVersion)" >> "$output_directory/environment.txt"
 printf 'architecture=%s\n' "$(uname -m)" >> "$output_directory/environment.txt"
@@ -53,6 +63,7 @@ printf 'cpu=%s\n' "$(sysctl -n machdep.cpu.brand_string)" >> "$output_directory/
 printf 'memory_bytes=%s\n' "$(sysctl -n hw.memsize)" >> "$output_directory/environment.txt"
 printf 'rustc=%s\n' "$(rustc --version)" >> "$output_directory/environment.txt"
 printf 'commit=%s\n' "$(git -C "$repo_root" rev-parse HEAD)" >> "$output_directory/environment.txt"
+printf 'renderer=%s\n' "$engine" >> "$output_directory/environment.txt"
 printf 'source=%s\n' "$source_photo" >> "$output_directory/environment.txt"
 printf 'source_sha256=%s\n' "$(shasum -a 256 "$source_photo" | awk '{print $1}')" >> "$output_directory/environment.txt"
 
@@ -66,19 +77,32 @@ for spec in '24mp 4000 6000' '45mp 6000 7500'; do
   for ((run = 1; run <= runs; run++)); do
     run_directory="$output_directory/$name/run-$run"
     mkdir -p "$run_directory"
-    /usr/bin/time -l "$renderer" "$input" "$run_directory" > "$output_directory/$name-run-$run.log" 2>&1
+    /usr/bin/time -l "$renderer" "$input" "$run_directory" "$engine" > "$output_directory/$name-run-$run.log" 2>&1
   done
 done
 
 job="$repo_root/src-tauri/tests/fixtures/export-renderer-baseline/text-crop.json"
 settings="$repo_root/src-tauri/tests/fixtures/export-renderer-baseline/png-1440-srgb.json"
+if [[ "$engine" == rust ]]; then
+  font_report="$output_directory/font-report.log"
+  LUSTRA_EXPORT_FONT_REPORT=1 "$case_renderer" "$fixture_directory/24mp.jpg" \
+    "$job" "$settings" "$output_directory/font-report.png" 1 rust \
+    > "$font_report" 2>&1
+  while IFS= read -r font_path; do
+    [[ -n "$font_path" ]] || continue
+    printf 'font_file=%s\n' "$font_path" >> "$output_directory/environment.txt"
+    printf 'font_sha256=%s  %s\n' \
+      "$(shasum -a 256 "$font_path" | awk '{print $1}')" "$font_path" \
+      >> "$output_directory/environment.txt"
+  done < <(sed -n 's/^LUSTRA_FONT_SOURCE=//p' "$font_report" | sort -u)
+fi
 mkdir -p "$output_directory/text-crop"
 for name in 24mp 45mp; do
   input="$fixture_directory/$name.jpg"
-  "$case_renderer" "$input" "$job" "$settings" "$output_directory/text-crop/warm-$name.png"
+  run_case "$input" "$job" "$settings" "$output_directory/text-crop/warm-$name.png"
   for ((run = 1; run <= runs; run++)); do
     /usr/bin/time -l "$case_renderer" "$input" "$job" "$settings" \
-      "$output_directory/text-crop/$name-$run.png" \
+      "$output_directory/text-crop/$name-$run.png" 1 "$engine" \
       > "$output_directory/text-crop/$name-$run.log" 2>&1
   done
 done
@@ -93,11 +117,11 @@ for format in jpeg png webp; do
   esac
   for name in 24mp 45mp; do
     input="$fixture_directory/$name.jpg"
-    "$case_renderer" "$input" "$job" \
+    run_case "$input" "$job" \
       "$settings" "$output_directory/original-warm-$name.$extension"
     for ((run = 1; run <= runs; run++)); do
       /usr/bin/time -l "$case_renderer" "$input" "$job" \
-        "$settings" "$output_directory/original-$name-$format-$run.$extension" \
+        "$settings" "$output_directory/original-$name-$format-$run.$extension" 1 "$engine" \
         > "$output_directory/original-$name-$format-$run.log" 2>&1
     done
   done
@@ -122,21 +146,21 @@ for input in "$mixed_inputs"/*.jpg; do
 done
 for name in 24mp 45mp; do
   input="$fixture_directory/$name.jpg"
-  "$case_renderer" "$input" "$job" "$settings" "$output_directory/batch/warm-$name.png"
+  run_case "$input" "$job" "$settings" "$output_directory/batch/warm-$name.png"
   for count in 10 30 100; do
     for ((run = 1; run <= runs; run++)); do
       /usr/bin/time -l "$case_renderer" "$input" "$job" "$settings" \
-        "$output_directory/batch/$name-$count-$run" "$count" \
+        "$output_directory/batch/$name-$count-$run" "$count" "$engine" \
         > "$output_directory/batch/$name-$count-$run.log" 2>&1
     done
   done
 done
 
-"$case_renderer" "$mixed_inputs" "$job" "$settings" "$output_directory/batch-mixed/warm.png"
+run_case "$mixed_inputs" "$job" "$settings" "$output_directory/batch-mixed/warm.png"
 for count in 10 30 100; do
   for ((run = 1; run <= runs; run++)); do
     /usr/bin/time -l "$case_renderer" "$mixed_inputs" "$job" "$settings" \
-      "$output_directory/batch-mixed/$count-$run" "$count" \
+      "$output_directory/batch-mixed/$count-$run" "$count" "$engine" \
       > "$output_directory/batch-mixed/$count-$run.log" 2>&1
   done
 done

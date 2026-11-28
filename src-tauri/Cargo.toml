@@ -6,6 +6,10 @@ description = "A focused photo framing desktop app"
 authors = ["Lustra"]
 edition = "2021"
 
+[workspace]
+members = ["crates/lustra-core"]
+resolver = "2"
+
 [lib]
 name = "lustra_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -19,6 +23,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 crc32fast = "1"
+lustra-core = { path = "crates/lustra-core" }
 exif = { package = "kamadak-exif", version = "0.6" }
 flate2 = "1.1"
 quick-xml = "0.42"

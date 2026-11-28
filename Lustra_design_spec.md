@@ -697,4 +697,13 @@ WatermarkはText & Metadata内の通常のテキスト要素として追加す�
 
 macOS Option / Windows Altを押した状態で設定行またはカテゴリ見出しにポインターを置いたときだけ、固定スペース内に小さなResetテキストボタンを表示する。キー入力では設定を変えず、ボタン操作だけでリセットする。ボタンは独立したbutton要素とし、カテゴリ開閉を発火させない。
 
-All Photosでは対象の製品デフォルトへ戻し、This Photoでは該当する写真別オーバーライドを削除して共通値を継承する。カテゴリ変更は一括で履歴化し、1回のUndoで復元する。Frame内Text ColorのResetはAutoを有効にし、手動カラーとMy Paletteを保持する。Text & Metadataの一括ResetはレイヤーやEXIF変数を削除しない。Crop & RotateのResetは編集中の値として扱い、Apply/Cancelの既存操作に従う。
+
+## クロスプラットフォーム書き出しコア（2026-11-29、実装中）
+
+高解像度書き出しの共通処理は`src-tauri/crates/lustra-core`へ分離する。Tauriへの依存を持たせず、ファイルアクセス権限、IPCイベント、Exportジョブの状態遷移はアプリ側に残す。コアのファイル単位APIは入力画像を変更せず、エンコード済みバイト列を返す。
+
+コア内ではJPEG / PNG / WebPを共通デコーダーで読み、EXIF Orientationをピクセルへ適用する。キャンバス・Padding・Portrait Card寸法は共通geometryで求める。クロップ、回転、背景、フレーム、テキストをCPU上で合成し、ICC付き入力はsRGB作業色空間へ変換する。出力設定に応じてsRGBまたは元の対応RGB色空間へ変換してからICCを埋め込む。
+
+テキストはシェーピングを行い、Canvas-relative / Photo-relativeのアンカーと1080基準オフセットを使う。出力用フォントは実行OSのインストール済みフォントを探索し、指定フォントがない場合は描画ライブラリのフォールバックを使う。プレビュー用CSSフォント指定は変更しない。
+
+依存ライブラリの理由・ライセンス・MSRV、Rustコアのテスト手順、LinuxのCコンパイラ要件は`src-tauri/crates/lustra-core/README.md`を参照する。現時点ではコアの作成、単体・ファイル統合テスト、macOS / Windows / LinuxのコアCIまでであり、本番ExportはmacOS Objective-C実装に残っている。旧実装との画像・性能比較を完了するまで、描画差分を同等とみなさない。Windows切替と旧Objective-C削除は段階的に行う。
