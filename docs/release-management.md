@@ -67,6 +67,7 @@ The public key is compiled into the desktop app from the `LUSTRA_UPDATER_PUBKEY`
 
 - `Validate release metadata` runs for pull requests and pushes to `main`; it checks JSON configuration, version mirrors, release-helper unit tests, app unit tests, and the frontend build.
 - `Build and publish release` runs on a `v*` tag push. The manual workflow dispatch accepts an existing tag and is intended for recovering a release/feed delivery interrupted after release creation.
+- Release preflight fetches `main` and the requested tag separately. It force-refreshes only that tag ref in the ephemeral Actions checkout, then verifies a tag-push event still resolves to the triggering commit. This avoids stale local tag collisions without moving or deleting the remote tag.
 - The target build jobs run both Vitest and Rust unit tests before packaging, including session snapshot migration tests.
 - The release job is serialized across channel updates. A new tag builds once and creates a draft release; after the environment gate it publishes the release and feed. A retry for an existing tag reuses the release assets and refuses to move either feed backwards. Existing releases are not overwritten.
 - Required `contents: write` is limited to the publish job. Build and validation jobs use read-only repository permissions.
@@ -76,7 +77,7 @@ The `release-feed` branch is created by the first successful feed publication. R
 
 ## Recovery and troubleshooting
 
-- **Version mismatch or tag rejected:** inspect all four mirrors at the tagged commit, the tag format, and whether its commit is reachable from `main`.
+- **Version mismatch or tag rejected:** inspect all four mirrors at the tagged commit, the tag format, and whether its commit is reachable from `main`. Create release tags only after the version PR is squash-merged; do not retag a pre-merge commit.
 - **Missing signing secret or signature:** configure the exact GitHub secret names above. Never add a placeholder signature or disable updater verification.
 - **Missing expected updater bundle:** inspect the Tauri build output under `src-tauri/target/release/bundle/`; correct the configured artifact name only after checking the actual platform output.
 - **Stable approval did not pause:** configure required reviewers on the GitHub `stable-release` environment. The checked-in workflow alone cannot configure GitHub environment reviewers.
