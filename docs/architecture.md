@@ -10,6 +10,8 @@ Lustraは写真の現像を行わず、既に現像された画像にフレー�
 - `src-tauri`はTauri IPC、ファイルアクセス権限、永続化、メタデータ処理、書き出しジョブを担当します。
 - `src-tauri/crates/lustra-core`はTauriに依存しないRust画像処理コアです。デコード、幾何計算、描画、色変換、エンコードを担います。
 
+画像メタデータの読み取りは`src-tauri/src/metadata.rs`が統合し、`metadata/values.rs`がEXIF値の整形、`metadata/dates.rs`が日時の正規化、`metadata/xmp.rs`がJPEG・PNG・WebP内のXMP抽出と解析を担当します。
+
 ## データの流れ
 
 1. UIからファイル選択やドラッグ＆ドロップで画像を追加します。
