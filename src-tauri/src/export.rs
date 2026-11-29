@@ -9,7 +9,7 @@ use std::{
         mpsc, Arc, Mutex,
     },
 };
-use tauri::{ipc::Channel, AppHandle, Manager, Runtime};
+use tauri::{ipc::Channel, AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
 
@@ -505,10 +505,6 @@ mod rust_engine_tests {
         let destination = directory.0.join("output");
         fs::create_dir(&sources).unwrap();
         fs::create_dir(&destination).unwrap();
-        let app = tauri::test::mock_builder()
-            .plugin(tauri_plugin_fs::init())
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap();
         let source_bytes = SOURCE_PNG.to_vec();
         let mut jobs = Vec::with_capacity(100);
         let missing_path = sources.join("missing.png");
@@ -519,7 +515,6 @@ mod rust_engine_tests {
         for index in 1..100 {
             let source = sources.join(format!("写真-{index:03}.png"));
             fs::write(&source, &source_bytes).unwrap();
-            app.fs_scope().allow_file(&source).unwrap();
             source_paths.push(source.clone());
             let mut export_job = job(source);
             export_job.id = format!("photo-{index:03}");
@@ -527,14 +522,14 @@ mod rust_engine_tests {
         }
 
         let first_events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
-        run_export(
-            app.handle().clone(),
+        run_export_with(
             destination.clone(),
             &jobs,
             &settings(ExportFormat::Png),
             event_channel(first_events.clone()),
             Arc::new(AtomicU8::new(RUNNING)),
             "batch-100",
+            render_test_job,
         );
 
         let first_events = first_events.lock().unwrap();
@@ -566,14 +561,14 @@ mod rust_engine_tests {
 
         failed_job.path = source_paths[0].clone();
         let retry_events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
-        run_export(
-            app.handle().clone(),
+        run_export_with(
             destination.clone(),
             &[failed_job],
             &settings(ExportFormat::Png),
             event_channel(retry_events.clone()),
             Arc::new(AtomicU8::new(RUNNING)),
             "retry-failed",
+            render_test_job,
         );
         let retry_events = retry_events.lock().unwrap();
         assert_eq!(retry_events[0]["id"], "photo-000");
@@ -603,6 +598,21 @@ mod rust_engine_tests {
             }
             Ok(())
         })
+    }
+
+    fn render_test_job(
+        destination: &Path,
+        job: &ExportJob,
+        settings: &ExportSettings,
+        status: &AtomicU8,
+        run_id: &str,
+        index: usize,
+    ) -> Result<Option<OutputFile>, String> {
+        let source = job
+            .path
+            .canonicalize()
+            .map_err(|error| format!("Cannot access the source photo: {error}"))?;
+        render_file(&source, destination, job, settings, status, run_id, index)
     }
 }
 
@@ -836,8 +846,8 @@ struct OutputFile {
     metadata: Metadata,
 }
 
-fn render_one<R: Runtime>(
-    app: &AppHandle<R>,
+fn render_one(
+    app: &AppHandle,
     destination: &Path,
     job: &ExportJob,
     settings: &ExportSettings,
@@ -863,12 +873,24 @@ fn render_one<R: Runtime>(
         return Err("The source is not a supported image file.".to_owned());
     }
 
-    let bytes = rust_core::render(&source, job, settings)?;
+    render_file(&source, destination, job, settings, status, run_id, index)
+}
+
+fn render_file(
+    source: &Path,
+    destination: &Path,
+    job: &ExportJob,
+    settings: &ExportSettings,
+    status: &AtomicU8,
+    run_id: &str,
+    index: usize,
+) -> Result<Option<OutputFile>, String> {
+    let bytes = rust_core::render(source, job, settings)?;
     if status.load(Ordering::Acquire) != RUNNING {
         return Ok(None);
     }
 
-    let metadata = metadata::filtered_exif(&source, settings, &job.metadata)?;
+    let metadata = metadata::filtered_exif(source, settings, &job.metadata)?;
     let bytes = match metadata {
         Some(metadata) => metadata::attach_exif(bytes, metadata, settings.format)?,
         None => bytes,
@@ -887,8 +909,8 @@ fn render_one<R: Runtime>(
         .map_err(|error| format!("Cannot write the output file: {error}"))
 }
 
-fn run_export<R: Runtime>(
-    app: AppHandle<R>,
+fn run_export(
+    app: AppHandle,
     destination: PathBuf,
     jobs: &[ExportJob],
     settings: &ExportSettings,
@@ -896,6 +918,39 @@ fn run_export<R: Runtime>(
     status: Arc<AtomicU8>,
     run_id: &str,
 ) {
+    run_export_with(
+        destination,
+        jobs,
+        settings,
+        events,
+        status,
+        run_id,
+        |destination, job, settings, status, run_id, index| {
+            render_one(&app, destination, job, settings, status, run_id, index)
+        },
+    );
+}
+
+fn run_export_with<F>(
+    destination: PathBuf,
+    jobs: &[ExportJob],
+    settings: &ExportSettings,
+    events: Channel<ExportEvent>,
+    status: Arc<AtomicU8>,
+    run_id: &str,
+    render_job: F,
+) where
+    F: Fn(
+            &Path,
+            &ExportJob,
+            &ExportSettings,
+            &AtomicU8,
+            &str,
+            usize,
+        ) -> Result<Option<OutputFile>, String>
+        + Send
+        + Sync,
+{
     let cpu_count = std::thread::available_parallelism().map_or(1, usize::from);
     let worker_count = export_worker_count(
         jobs.len(),
@@ -913,14 +968,14 @@ fn run_export<R: Runtime>(
             let sent = sent.clone();
             let next_job = &next_job;
             let status = &status;
-            let app = &app;
             let destination = &destination;
+            let render_job = &render_job;
             scope.spawn(move || {
                 while status.load(Ordering::Acquire) == RUNNING {
                     let index = next_job.fetch_add(1, Ordering::Relaxed);
                     let Some(job) = jobs.get(index) else { break };
                     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        render_one(app, destination, job, settings, status, run_id, index)
+                        render_job(destination, job, settings, status, run_id, index)
                     }))
                     .unwrap_or_else(|_| Err("The image renderer stopped unexpectedly.".to_owned()));
                     if sent.send((job, outcome)).is_err() {

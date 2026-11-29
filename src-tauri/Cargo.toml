@@ -38,7 +38,6 @@ oxipng = { version = "=10.2.1", optional = true }
 png = { version = "=0.18.1", optional = true }
 
 [dev-dependencies]
-tauri = { version = "2", features = ["test"] }
 png = "0.18.1"
 
 [[bin]]
