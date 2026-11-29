@@ -2,12 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 import { ArrowLeft, ArrowRight, Check, FileSearch } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import {
-    useSessionStore,
-    getEffectiveFrame,
-    initialFrame,
-    initialPortraitCardSettings,
-} from '../../store/session-store'
+import { useSessionStore, getEffectiveFrame } from '../../store/session-store'
 import type { FrameSettings, SessionPhoto } from '../../types/photo'
 import { pickImageFiles, pickImageFolder } from '../import/photo-picker'
 import { TextInspector } from '../text/TextInspector'
@@ -18,6 +13,7 @@ import { CropControls } from './CropControls'
 import { prefetchEditPreview, previewNeighborIndices } from './preview-cache'
 import { useFilmstripLayout } from '../../hooks/useFilmstripLayout'
 import { effectiveFrameSettings } from './frame-layout'
+import { getCategoryReset } from './editor-reset'
 import { resetCropTransform } from './crop-model'
 import type { TranslationSchemaKey } from '../../i18n/types'
 
@@ -139,126 +135,12 @@ export function EditorScreen({
         patchFrame(mapped)
     }
     const resetCategory = (category: 'canvas' | 'frame' | 'padding' | 'effects') => {
-        const standardStyleKeys: (keyof FrameSettings)[] = [
-            'blurStrength',
-            'backgroundBrightness',
-            'backgroundOpacity',
-            'ambientIntensity',
-            'ambientSoftness',
-            'ambientBrightness',
-            'ambientColorSource',
-            'edgeStretchMode',
-            'edgeStretchBlur',
-            'edgeStretchFade',
-            'showInset',
-            'showShadow',
-        ]
-        const portraitKeys: (keyof FrameSettings)[] = [
-            'portraitPhotoSize',
-            'portraitVerticalPosition',
-            'portraitBackgroundStyle',
-            'portraitBackgroundCustomColor',
-            'portraitBackgroundBlur',
-            'portraitBackgroundBrightness',
-        ]
-        const styleAppearanceKeys: (keyof FrameSettings)[] =
-            rawControlsFrame.style === 'blurred'
-                ? standardStyleKeys.slice(0, 3)
-                : rawControlsFrame.style === 'ambientGradient'
-                  ? standardStyleKeys.slice(3, 7)
-                  : rawControlsFrame.style === 'edgeStretch'
-                    ? standardStyleKeys.slice(7, 10)
-                    : []
-        const keys: (keyof FrameSettings)[] =
-            category === 'canvas'
-                ? ['canvasLayout', 'portraitRatio']
-                : category === 'frame'
-                  ? rawControlsFrame.canvasLayout === 'portraitCard'
-                      ? [
-                            'portraitBackgroundStyle',
-                            'portraitBackgroundCustomColor',
-                            'autoTextColor',
-                            'manualTextColor',
-                        ]
-                      : ['style', 'customColor', 'autoTextColor', 'manualTextColor']
-                  : category === 'padding'
-                    ? [
-                          'top',
-                          'bottom',
-                          'left',
-                          'right',
-                          'linkSides',
-                          'linkVertical',
-                          'linkedPaddingRestore',
-                      ]
-                    : rawControlsFrame.canvasLayout === 'portraitCard'
-                      ? portraitKeys
-                      : [...styleAppearanceKeys, 'showInset', 'showShadow']
+        const { keys, defaults } = getCategoryReset(category, rawControlsFrame)
         if (editMode === 'this') {
             resetOverrideGroup(photo.id, keys)
             return
         }
-        const defaults: Partial<FrameSettings> =
-            category === 'canvas'
-                ? { canvasLayout: 'standard', portraitRatio: undefined }
-                : category === 'frame'
-                  ? rawControlsFrame.canvasLayout === 'portraitCard'
-                      ? {
-                            portraitBackgroundStyle:
-                                initialPortraitCardSettings.portraitBackgroundStyle,
-                            portraitBackgroundCustomColor:
-                                initialPortraitCardSettings.portraitBackgroundCustomColor,
-                            autoTextColor: true,
-                        }
-                      : { style: initialFrame.style, customColor: undefined, autoTextColor: true }
-                  : category === 'padding'
-                    ? {
-                          top: initialFrame.top,
-                          bottom: initialFrame.bottom,
-                          left: initialFrame.left,
-                          right: initialFrame.right,
-                          linkSides: initialFrame.linkSides,
-                          linkVertical: initialFrame.linkVertical,
-                          linkedPaddingRestore: undefined,
-                          aspectPadding: undefined,
-                      }
-                    : rawControlsFrame.canvasLayout === 'portraitCard'
-                      ? {
-                            portraitPhotoSize: initialPortraitCardSettings.portraitPhotoSize,
-                            portraitVerticalPosition:
-                                initialPortraitCardSettings.portraitVerticalPosition,
-                            portraitBackgroundStyle:
-                                initialPortraitCardSettings.portraitBackgroundStyle,
-                            portraitBackgroundCustomColor:
-                                initialPortraitCardSettings.portraitBackgroundCustomColor,
-                            portraitBackgroundBlur:
-                                initialPortraitCardSettings.portraitBackgroundBlur,
-                            portraitBackgroundBrightness:
-                                initialPortraitCardSettings.portraitBackgroundBrightness,
-                        }
-                      : {
-                            blurStrength: initialFrame.blurStrength,
-                            backgroundBrightness: initialFrame.backgroundBrightness,
-                            backgroundOpacity: initialFrame.backgroundOpacity,
-                            ambientIntensity: initialFrame.ambientIntensity,
-                            ambientSoftness: initialFrame.ambientSoftness,
-                            ambientBrightness: initialFrame.ambientBrightness,
-                            ambientColorSource: initialFrame.ambientColorSource,
-                            edgeStretchMode: initialFrame.edgeStretchMode,
-                            edgeStretchBlur: initialFrame.edgeStretchBlur,
-                            edgeStretchFade: initialFrame.edgeStretchFade,
-                            showInset: initialFrame.showInset,
-                            showShadow: initialFrame.showShadow,
-                        }
-        const targetedDefaults =
-            category === 'effects'
-                ? (Object.fromEntries(
-                      keys
-                          .filter((key) => Object.hasOwn(defaults, key))
-                          .map((key) => [key, defaults[key]]),
-                  ) as Partial<FrameSettings>)
-                : defaults
-        patchCanvasFrame(targetedDefaults)
+        patchCanvasFrame(defaults)
     }
     const resetSetting = (key: keyof FrameSettings, value: FrameSettings[keyof FrameSettings]) => {
         if (editMode === 'this') resetOverride(photo.id, key)
