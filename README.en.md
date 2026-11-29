@@ -82,6 +82,6 @@ bun run test:e2e
 bun run test:rust
 ```
 
-The export core bundles its WebP encoder and does not require an OS-installed codec at runtime. See [Contributing](CONTRIBUTING.md), the [requirements](Lustra_requirements.md), and the [design specification](Lustra_design_spec.md) for details.
+The export core bundles its WebP encoder and does not require an OS-installed codec at runtime. See [Contributing](CONTRIBUTING.md) and the [developer documentation](docs/README.md) for details.
 
 See the [Rust export core guide](src-tauri/crates/lustra-core/README.md) for its architecture, dependency choices, and test commands.
