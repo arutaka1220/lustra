@@ -6,6 +6,7 @@ Lustraの開発と現行の設計意図を、目的ごとにまとめていま�
 - [描画と書き出し](rendering.md): プレビュー、共有Rustレンダラー、色と比較テスト
 - [セッション管理](session-management.md): 編集データ、履歴、保存と復元
 - [テスト](testing.md): Unit、E2E、Rust、描画比較の実行方法
+- [コーディング規約](coding-standards.md): 設計・命名・Lint・テストのレビュー基準
 - [書き出しレンダラーの比較基準](export-renderer-baseline.md)
 - [Portrait Card](portrait-card.md)
 - [リリース管理](release-management.md)
