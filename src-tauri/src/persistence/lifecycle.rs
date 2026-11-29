@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 use tauri::Manager;
 
 /// Send the native Quit command through the same flush-on-close path as the window button.

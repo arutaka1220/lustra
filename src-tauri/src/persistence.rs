@@ -81,5 +81,7 @@ fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), String> {
     result.map_err(|error| error.to_string())
 }
 
-pub(crate) use lifecycle::{install_quit_menu, set_quit_menu_label};
+#[cfg(target_os = "macos")]
+pub(crate) use lifecycle::install_quit_menu;
+pub(crate) use lifecycle::set_quit_menu_label;
 pub(crate) use sessions::backup_sessions_before_update;
