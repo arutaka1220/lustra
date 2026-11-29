@@ -497,6 +497,123 @@ mod rust_engine_tests {
             assert!(parsed.get_field(Tag::GPSLatitudeRef, In::PRIMARY).is_none());
         }
     }
+
+    #[test]
+    fn native_export_batch_continues_after_failure_and_retries_only_that_photo() {
+        let directory = ScratchDirectory::new();
+        let sources = directory.0.join("sources");
+        let destination = directory.0.join("output");
+        fs::create_dir(&sources).unwrap();
+        fs::create_dir(&destination).unwrap();
+        let source_bytes = SOURCE_PNG.to_vec();
+        let mut jobs = Vec::with_capacity(100);
+        let missing_path = sources.join("missing.png");
+        let mut failed_job = job(missing_path);
+        failed_job.id = "photo-000".to_owned();
+        jobs.push(failed_job.clone());
+        let mut source_paths = Vec::with_capacity(99);
+        for index in 1..100 {
+            let source = sources.join(format!("写真-{index:03}.png"));
+            fs::write(&source, &source_bytes).unwrap();
+            source_paths.push(source.clone());
+            let mut export_job = job(source);
+            export_job.id = format!("photo-{index:03}");
+            jobs.push(export_job);
+        }
+
+        let first_events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        run_export_with(
+            destination.clone(),
+            &jobs,
+            &settings(ExportFormat::Png),
+            event_channel(first_events.clone()),
+            Arc::new(AtomicU8::new(RUNNING)),
+            "batch-100",
+            render_test_job,
+        );
+
+        let first_events = first_events.lock().unwrap();
+        let photo_events = first_events
+            .iter()
+            .filter(|event| event["type"] == "photo")
+            .collect::<Vec<_>>();
+        assert_eq!(photo_events.len(), 100);
+        assert_eq!(
+            photo_events
+                .iter()
+                .filter(|event| event["outcome"]["type"] == "failed")
+                .count(),
+            1
+        );
+        assert_eq!(
+            photo_events
+                .iter()
+                .filter(|event| event["outcome"]["type"] == "success")
+                .count(),
+            99
+        );
+        assert_eq!(first_events.last().unwrap()["type"], "finished");
+        drop(first_events);
+        assert_eq!(fs::read_dir(&destination).unwrap().count(), 99);
+        for source in &source_paths {
+            assert_eq!(fs::read(source).unwrap(), source_bytes);
+        }
+
+        failed_job.path = source_paths[0].clone();
+        let retry_events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        run_export_with(
+            destination.clone(),
+            &[failed_job],
+            &settings(ExportFormat::Png),
+            event_channel(retry_events.clone()),
+            Arc::new(AtomicU8::new(RUNNING)),
+            "retry-failed",
+            render_test_job,
+        );
+        let retry_events = retry_events.lock().unwrap();
+        assert_eq!(retry_events[0]["id"], "photo-000");
+        assert_eq!(retry_events[0]["outcome"]["type"], "success");
+        drop(retry_events);
+
+        let outputs = fs::read_dir(destination)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect::<Vec<_>>();
+        assert_eq!(outputs.len(), 100);
+        for output in outputs {
+            let decoded =
+                lustra_core::decoder::decode_reader(Cursor::new(fs::read(output).unwrap()))
+                    .unwrap();
+            assert_eq!((decoded.width(), decoded.height()), (4, 3));
+        }
+    }
+
+    fn event_channel(events: Arc<Mutex<Vec<serde_json::Value>>>) -> Channel<ExportEvent> {
+        Channel::new(move |message: tauri::ipc::InvokeResponseBody| {
+            if let tauri::ipc::InvokeResponseBody::Json(json) = message {
+                events
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::from_str(&json).unwrap());
+            }
+            Ok(())
+        })
+    }
+
+    fn render_test_job(
+        destination: &Path,
+        job: &ExportJob,
+        settings: &ExportSettings,
+        status: &AtomicU8,
+        run_id: &str,
+        index: usize,
+    ) -> Result<Option<OutputFile>, String> {
+        let source = job
+            .path
+            .canonicalize()
+            .map_err(|error| format!("Cannot access the source photo: {error}"))?;
+        render_file(&source, destination, job, settings, status, run_id, index)
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -756,12 +873,24 @@ fn render_one(
         return Err("The source is not a supported image file.".to_owned());
     }
 
-    let bytes = rust_core::render(&source, job, settings)?;
+    render_file(&source, destination, job, settings, status, run_id, index)
+}
+
+fn render_file(
+    source: &Path,
+    destination: &Path,
+    job: &ExportJob,
+    settings: &ExportSettings,
+    status: &AtomicU8,
+    run_id: &str,
+    index: usize,
+) -> Result<Option<OutputFile>, String> {
+    let bytes = rust_core::render(source, job, settings)?;
     if status.load(Ordering::Acquire) != RUNNING {
         return Ok(None);
     }
 
-    let metadata = metadata::filtered_exif(&source, settings, &job.metadata)?;
+    let metadata = metadata::filtered_exif(source, settings, &job.metadata)?;
     let bytes = match metadata {
         Some(metadata) => metadata::attach_exif(bytes, metadata, settings.format)?,
         None => bytes,
@@ -789,6 +918,39 @@ fn run_export(
     status: Arc<AtomicU8>,
     run_id: &str,
 ) {
+    run_export_with(
+        destination,
+        jobs,
+        settings,
+        events,
+        status,
+        run_id,
+        |destination, job, settings, status, run_id, index| {
+            render_one(&app, destination, job, settings, status, run_id, index)
+        },
+    );
+}
+
+fn run_export_with<F>(
+    destination: PathBuf,
+    jobs: &[ExportJob],
+    settings: &ExportSettings,
+    events: Channel<ExportEvent>,
+    status: Arc<AtomicU8>,
+    run_id: &str,
+    render_job: F,
+) where
+    F: Fn(
+            &Path,
+            &ExportJob,
+            &ExportSettings,
+            &AtomicU8,
+            &str,
+            usize,
+        ) -> Result<Option<OutputFile>, String>
+        + Send
+        + Sync,
+{
     let cpu_count = std::thread::available_parallelism().map_or(1, usize::from);
     let worker_count = export_worker_count(
         jobs.len(),
@@ -806,14 +968,14 @@ fn run_export(
             let sent = sent.clone();
             let next_job = &next_job;
             let status = &status;
-            let app = &app;
             let destination = &destination;
+            let render_job = &render_job;
             scope.spawn(move || {
                 while status.load(Ordering::Acquire) == RUNNING {
                     let index = next_job.fetch_add(1, Ordering::Relaxed);
                     let Some(job) = jobs.get(index) else { break };
                     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        render_one(app, destination, job, settings, status, run_id, index)
+                        render_job(destination, job, settings, status, run_id, index)
                     }))
                     .unwrap_or_else(|_| Err("The image renderer stopped unexpectedly.".to_owned()));
                     if sent.send((job, outcome)).is_err() {
