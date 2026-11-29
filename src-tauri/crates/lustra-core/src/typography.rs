@@ -84,8 +84,19 @@ impl Default for TypographyEngine {
 impl TypographyEngine {
     /// Load installed fonts once and retain the shaped glyph cache across renders.
     pub fn new() -> Self {
+        Self::with_font_system(FontSystem::new())
+    }
+
+    /// Load only the supplied font files. This is useful for deterministic
+    /// rendering fixtures that must use the same font database on every OS.
+    pub fn new_with_font_files(paths: impl IntoIterator<Item = PathBuf>) -> Self {
+        let sources = paths.into_iter().map(fontdb::Source::File);
+        Self::with_font_system(FontSystem::new_with_fonts(sources))
+    }
+
+    fn with_font_system(fonts: FontSystem) -> Self {
         Self {
-            fonts: FontSystem::new(),
+            fonts,
             raster_cache: SwashCache::new(),
             track_font_sources: false,
             font_sources: Vec::new(),

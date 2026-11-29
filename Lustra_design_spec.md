@@ -706,4 +706,4 @@ macOS Option / Windows Altを押した状態で設定行またはカテゴリ見
 
 テキストはシェーピングを行い、Canvas-relative / Photo-relativeのアンカーと1080基準オフセットを使う。出力用フォントは実行OSのインストール済みフォントを探索し、指定フォントがない場合は描画ライブラリのフォールバックを使う。プレビュー用CSSフォント指定は変更しない。
 
-依存ライブラリの理由・ライセンス・MSRV、Rustコアのテスト手順、LinuxのCコンパイラ要件は`src-tauri/crates/lustra-core/README.md`を参照する。macOS / Windowsの本番Exportは共通Rustコアを使い、Objective-C書き出し実装・FFI・専用ビルド設定はPhase 4で削除した。Linuxではコアをビルド・テストし、デスクトップアプリは正式配布しない。画像比較と性能差は`docs/export-renderer-baseline.md`に記録し、歴史的なObjective-C比較の再実行には削除前のPhase 2コミットの一時worktreeを使う。Windows実機確認は未完了として別途記録する。
+依存ライブラリの理由・ライセンス・MSRV、Rustコアのテスト手順、LinuxのCコンパイラ要件は`src-tauri/crates/lustra-core/README.md`を参照する。macOS / Windowsの本番Exportは共通Rustコアを使い、Objective-C書き出し実装・FFI・専用ビルド設定はPhase 4で削除した。Linuxではコアをビルド・テストし、デスクトップアプリは正式配布しない。macOS / Windows / Linuxの同一フォントによる出力比較と差分Artifactは`export-core.yml`で実施し、手順は`docs/export-renderer-baseline.md`に記録する。歴史的なObjective-C比較の再実行には削除前のPhase 2コミットの一時worktreeを使う。Windows実機の手動UI確認は未完了として別途記録する。

@@ -31,32 +31,37 @@ The Tauri adapter uses `sysinfo` 0.38.4 to query available memory before selecti
 
 `webp` builds bundled C source through `cc`. Native builds need a C compiler; cross-compiling needs a compiler for the target triple. No system WebP codec is loaded at runtime.
 
+The cross-platform comparison fixture uses a small subset of Noto Sans JP under SIL Open Font License 1.1. Its source URL, full-font checksum, subset character list, and subset checksum are recorded in `tests/fixtures/README.md`; the license is included beside the font.
+
 ## Commands
 
 From the repository root:
 
 ```sh
-cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-cargo test --manifest-path src-tauri/Cargo.toml -p lustra-core
-cargo clippy --manifest-path src-tauri/Cargo.toml -p lustra-core --all-targets -- -D warnings
+cargo fmt --manifest-path src-tauri/Cargo.toml -p lustra-core -- --check
+cargo test --locked --manifest-path src-tauri/Cargo.toml -p lustra-core
+cargo clippy --locked --manifest-path src-tauri/Cargo.toml -p lustra-core --all-targets -- -D warnings
 cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
+cargo run --locked --manifest-path src-tauri/Cargo.toml -p lustra-core --example cross-platform-parity -- render /tmp/lustra-export-parity
+cargo run --locked --manifest-path src-tauri/Cargo.toml -p lustra-core --example cross-platform-parity -- compare /tmp/lustra-export-parity-artifacts /tmp/lustra-export-parity-diffs
 ```
 
 Linux core tests should run on a Linux runner with its standard C build tools installed. A macOS cross-check needs a target C compiler for bundled libwebp; installing only the Rust target is not sufficient.
 
 ## Renderer comparison
 
-On macOS, build both developer renderer binaries and pass `legacy` or `rust` to the baseline wrapper to generate the same frame sheet, text/crop cases, Original JPEG/PNG/WebP cases, and 10/30/100-item loops:
+The current comparison example writes the same deterministic source, frame, crop/effect, and Japanese text renders on each CI operating system. The `Export core` workflow downloads all three runner artifacts, compares canvas dimensions and decoded pixels, reports mean/p99/max channel differences and SSIM, and uploads amplified diff PNGs with the metrics. Geometry mismatches fail the workflow. Pixel metrics are reported without a chosen similarity pass threshold, so interpolation and CPU-target differences remain visible rather than being hidden by an invented bound.
+
+The examples can also be run locally. First generate one platform's set:
 
 ```sh
-scripts/export-renderer-baseline.sh \
-  scripts/media/fixtures/jellyfish.jpg /tmp/lustra-renderer-rust 5 rust
+cargo run --locked --manifest-path src-tauri/Cargo.toml -p lustra-core --example cross-platform-parity -- render /tmp/lustra-export-parity
 ```
 
-The wrapper stores machine details, input hashes, per-run wall time, CPU time, peak RSS, output sizes, and images outside the repository. For Rust runs it also stores the font files actually referenced by shaped glyphs and their checksums. Use the same machine and settings for the legacy run. `documentation-media-examples` also accepts the renderer as its third argument for just the frame sheet. The wrapper's PNG matrix and text/crop cases currently use the project's documented fixed fixtures; the core renderer's per-case options are handled by the developer-only baseline binary.
+The historical legacy-to-Rust performance and image measurements remain in `docs/export-renderer-baseline.md`. The macOS measurement script now measures only the shared Rust renderer. Recreating historical Objective-C measurements requires a temporary worktree at the pre-removal Phase 2 commit.
 
 ## Migration status
 
-The production Tauri export command on macOS and Windows calls the shared Rust core. The adapter keeps IPC, destination authorization, job lifecycle, progress, cancellation, output-file safety, and EXIF filtering in the app. The Objective-C export renderer and its FFI/build integration were removed in Phase 4. Historical legacy comparisons are preserved in `docs/export-renderer-baseline.md`; reproducing them requires a temporary worktree at the pre-removal Phase 2 commit. Linux core tests run in CI; Linux desktop packaging and app UI are outside this migration. A physical Windows desktop export/UI check is still outstanding.
+The production Tauri export command on macOS and Windows calls the shared Rust core. The adapter keeps IPC, destination authorization, job lifecycle, progress, cancellation, output-file safety, and EXIF filtering in the app. The Objective-C export renderer and its FFI/build integration were removed in Phase 4. Historical legacy comparisons are preserved in `docs/export-renderer-baseline.md`; reproducing them requires a temporary worktree at the pre-removal Phase 2 commit. Linux core builds, tests, and cross-platform image comparisons run in CI; Linux desktop packaging and app UI are outside this migration. A physical Windows desktop export/UI check is still outstanding.
 
 The app integration tests render real JPEG, PNG, and WebP outputs from Unicode paths, decode each output again, and verify metadata corrections and privacy filtering. Cross-platform core tests run on macOS, Windows, and Linux, while Tauri app tests run on macOS, Windows, and through the existing Linux validation job. Windows physical-device UI/export verification remains a separate manual check.
