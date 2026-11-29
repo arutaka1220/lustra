@@ -23,5 +23,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+      - name: Run workspace Clippy
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings
       - name: Test Tauri export integration and core
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace

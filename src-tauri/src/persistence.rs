@@ -297,7 +297,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let folder = std::env::temp_dir().join(format!("lustra-update-backup-{}-{now}", process::id()));
+        let folder =
+            std::env::temp_dir().join(format!("lustra-update-backup-{}-{now}", process::id()));
         fs::create_dir(&folder).unwrap();
         let database = Database::open(&folder.join("sessions.sqlite3")).unwrap();
         let snapshot = r#"{"version":3,"active":{"id":"current"}}"#;
