@@ -6,15 +6,25 @@
 bun run format      # Biomeで整形
 bun run format:check
 bun run lint
+bun run lint:ci   # ベースラインを超えるLint違反がないか確認
 bun run lint:fix    # 安全なLint修正を適用
 bun run typecheck
-bun run check       # BiomeとTypeScriptのチェック
+bun run check       # Format、Lintベースライン、TypeScriptをチェック
 bun run test       # Vitest
 bun run test:e2e   # Playwright
 bun run test:rust  # Rust workspace tests
-bun run test:all   # 上記を順番に実行
+bun run test:all   # Vitest、Playwright、Rust testsを順に実行
 bun run build      # TypeScriptとViteの本番ビルド
 ```
+
+## CIの範囲
+
+- `code-quality.yml`: Biome整形、Lintベースライン、型チェック、Vitest、build、Playwright、Rust format・Clippy・testを確認します。
+- `export-app.yml`: macOSとWindowsでRust Workspaceのチェックを実行します。
+- `export-core.yml`: lustra-coreのクロスプラットフォーム描画結果を比較します。
+- `validate-release.yml`: リリース設定とバージョン整合性、リリース補助スクリプトを確認します。
+
+Lint Stage 1では、Biome全体の現行診断を`biome-lint-baseline.json`に記録し、同じファイル・ルール・重大度ごとに違反数が増えていないことをCIで確認します。ベースライン自体もPRのbaseと比較し、数値の増加を拒否します。既存違反を含むファイルを変更する場合も、新しい違反を増やさず、改善を進めてください。ベースラインは違反を解消した後に`bun run lint:ci --write`で意図的に更新します。
 
 ## テストの配置
 
