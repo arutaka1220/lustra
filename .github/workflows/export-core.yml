@@ -35,8 +35,39 @@ jobs:
         with:
           workspaces: src-tauri -> target
       - name: Check formatting
-        run: rustfmt --edition 2021 --check src-tauri/crates/lustra-core/src/lib.rs
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml -p lustra-core -- --check
       - name: Test shared core
-        run: cargo test --manifest-path src-tauri/Cargo.toml -p lustra-core
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml -p lustra-core
       - name: Run Clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml -p lustra-core --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml -p lustra-core --all-targets -- -D warnings
+      - name: Render cross-platform parity fixtures
+        run: cargo run --locked --manifest-path src-tauri/Cargo.toml -p lustra-core --example cross-platform-parity -- render "$RUNNER_TEMP/lustra-export-parity"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: export-parity-${{ matrix.os }}
+          path: ${{ runner.temp }}/lustra-export-parity/*.png
+          if-no-files-found: error
+
+  compare-platform-outputs:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: export-parity-*
+          path: ${{ runner.temp }}/export-parity
+          merge-multiple: false
+      - name: Compare rendered pixels
+        run: cargo run --locked --manifest-path src-tauri/Cargo.toml -p lustra-core --example cross-platform-parity -- compare "$RUNNER_TEMP/export-parity" "$RUNNER_TEMP/export-parity-diffs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: export-parity-differences
+          path: ${{ runner.temp }}/export-parity-diffs/
+          if-no-files-found: ignore
