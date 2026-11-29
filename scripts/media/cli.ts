@@ -23,7 +23,7 @@ type Language = 'ja' | 'en'
 type Kind = 'all' | 'screenshots' | 'examples'
 
 function usage(): never {
-  console.log(`Documentation Media Pipeline\n\nUsage:\n  bun run media [all|screenshots|examples] [--language both|ja|en] [--scene all|${scenes.join('|')}]\n  bun run media:screenshots:ja -- --scene hero\n\nExamples require a native macOS Lustra export runtime. Screenshots require the approved fixtures in scripts/media/fixtures/.`)
+  console.log(`Documentation Media Pipeline\n\nUsage:\n  bun run media [all|screenshots|examples] [--language both|ja|en] [--scene all|${scenes.join('|')}]\n  bun run media:screenshots:ja -- --scene hero\n\nExport examples use Lustra's shared Rust renderer. Screenshots require the approved fixtures in scripts/media/fixtures/.`)
   process.exit(0)
 }
 
@@ -192,7 +192,6 @@ async function main() {
     }
     if (config.kind !== 'screenshots') {
       stage = 'render native export examples'
-      if (process.platform !== 'darwin') throw new Error('Example generation uses Lustra native macOS image export and must run on macOS.')
       const input = resolve(root, 'scripts/media/fixtures/jellyfish.jpg')
       const output = resolve(temp, 'examples')
       mkdirSync(output, { recursive: true })
