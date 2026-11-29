@@ -40,6 +40,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
           INPUT_TAG: ${{ inputs.tag }}
           TAG_REF: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
@@ -47,7 +48,6 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$LUSTRA_UPDATER_PUBKEY"
-          git fetch origin main --tags
           if [[ "$EVENT" == workflow_dispatch ]]; then
             test "$EVENT_REF" = refs/heads/main
             TAG="$INPUT_TAG"
@@ -55,7 +55,14 @@ jobs:
             TAG="$TAG_REF"
           fi
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]]
+          git check-ref-format "refs/tags/$TAG"
+          git fetch origin main
+          # Refresh only this local tag ref. Never update a remote tag here.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           commit=$(git rev-parse --verify "${TAG}^{commit}")
+          if [[ "$EVENT" != workflow_dispatch ]]; then
+            test "$commit" = "$EVENT_SHA"
+          fi
           git merge-base --is-ancestor "$commit" origin/main
           git checkout --detach "$commit"
           version="${TAG#v}"
