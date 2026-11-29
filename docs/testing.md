@@ -3,6 +3,12 @@
 ## コマンド
 
 ```sh
+bun run format      # Biomeで整形
+bun run format:check
+bun run lint
+bun run lint:fix    # 安全なLint修正を適用
+bun run typecheck
+bun run check       # BiomeとTypeScriptのチェック
 bun run test       # Vitest
 bun run test:e2e   # Playwright
 bun run test:rust  # Rust workspace tests

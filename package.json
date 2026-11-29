@@ -18,6 +18,12 @@
     "media:examples": "bun scripts/media/cli.ts examples",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "test:all": "bun run test && bun run test:e2e && bun run test:rust",
+    "format": "biome format --write",
+    "format:check": "biome format",
+    "lint": "biome lint",
+    "lint:fix": "biome lint --write",
+    "typecheck": "tsc -b --pretty false",
+    "check": "biome check && bun run typecheck",
     "preview": "vite preview",
     "tauri": "tauri",
     "icons:generate": "bun run tauri icon src-tauri/app-icon.svg --output src-tauri/icons"
@@ -42,6 +48,7 @@
     "gen-interface-jp": "0.8.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.1.13",
     "@tauri-apps/cli": "^2.8.4",
