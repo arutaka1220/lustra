@@ -22,8 +22,9 @@
         "format:check": "biome format",
         "lint": "biome lint",
         "lint:fix": "biome lint --write",
+        "lint:ci": "node scripts/check-biome-baseline.mjs",
         "typecheck": "tsc -b --pretty false",
-        "check": "biome check && bun run typecheck",
+        "check": "bun run format:check && bun run lint:ci && bun run typecheck",
         "preview": "vite preview",
         "tauri": "tauri",
         "icons:generate": "bun run tauri icon src-tauri/app-icon.svg --output src-tauri/icons"
