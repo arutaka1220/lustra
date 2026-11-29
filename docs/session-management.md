@@ -10,6 +10,6 @@
 
 ## 永続化
 
-フロントエンドのセッション保存処理とRust側の永続化層が連携します。SQLiteを含む保存実装、マイグレーション、バックアップの具体的な責務は`src-tauri/src/persistence`以下を参照してください。Recent Sessions、Suspended Sessions、設定とキャッシュは、それぞれの保存目的と復旧動作を保って変更します。
+フロントエンドのセッション保存処理とRust側の永続化層が連携します。`src-tauri/src/persistence/sessions.rs`はセッション復旧・保存・旧形式の保護、`preferences.rs`は設定とメタデータ補正、`thumbnails.rs`はRecent Sessionsのサムネイルキャッシュを担当します。SQLite接続は`sqlite.rs`に閉じ、macOSの終了メニュー処理は`lifecycle.rs`に置きます。Recent Sessions、Suspended Sessions、設定とキャッシュは、それぞれの保存目的と復旧動作を保って変更します。
 
 保存に失敗した場合に元データを失わないこと、古いまたは一部破損したデータを扱う場合に安全にエラーを報告することを重視します。セッション形式に影響する変更では、既存データとの互換性を確認し、関連ドキュメントと回帰テストを更新してください。
