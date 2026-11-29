@@ -82,6 +82,6 @@ bun run test:e2e
 bun run test:rust
 ```
 
-書き出しコアはWebPエンコーダーをアプリに同梱するため、実行時にOS側のコーデックを必要としません。詳しくは[開発への参加](CONTRIBUTING.md)、[要件定義書](Lustra_requirements.md)、[デザイン仕様書](Lustra_design_spec.md)をご覧ください。
+書き出しコアはWebPエンコーダーをアプリに同梱するため、実行時にOS側のコーデックを必要としません。詳しくは[開発への参加](CONTRIBUTING.md)、[開発ドキュメント](docs/README.md)をご覧ください。
 
 Rust書き出しコアの構成、採用ライブラリ、テスト方法は[コア開発ガイド](src-tauri/crates/lustra-core/README.md)を参照してください。
