@@ -9,7 +9,7 @@ This pipeline generates Lustra's documentation screenshots and finished export e
 - `helpers/`: PNG inspection, decoration geometry, hashes, and report generation.
 - `playwright.config.ts`: Chromium, 1440 × 900 CSS px, 2× scale, locale, timezone, light theme, reduced motion, one worker, one retry.
 - `docs/assets/screenshots/{ja,en}/`: reviewed screenshots.
-- `docs/assets/examples/`: nine finished PNG exports from Rust's production macOS renderer.
+- `docs/assets/examples/`: nine finished PNG exports from Lustra's shared Rust production renderer.
 - `.media-tmp/`: lock, traces, staging area, manifest, and HTML review report; ignored by Git.
 
 ## Requirements
@@ -61,14 +61,14 @@ PNG output is lossless and keeps alpha for decorated windows. Screenshots are ge
 - Missing photo errors list expected fixture filenames.
 - If `.media-tmp/pipeline.lock` remains after a crashed process, confirm no generator is running and then remove that file.
 - If Playwright cannot start Chromium, install the browser build with `bunx playwright install chromium`.
-- If `media:examples` says the renderer is unavailable, check the Rust build output and required font fixtures; the shared core is tested on Linux, although this media workflow currently runs examples on macOS for stable system-font selection.
+- If `media:examples` says the renderer is unavailable, check the Rust build output and required font fixtures. The examples use the same cross-platform `lustra-core` renderer as product exports.
 - Generated traces and reports remain under ignored `.media-tmp/`; do not stage that directory.
 
 ## GitHub Actions
 
 The `Documentation Media Pipeline` workflow is a manual `workflow_dispatch` workflow restricted to `main`. Choose `all`, `screenshots`, or `examples`; screenshot requests can select `both`, `ja`, or `en` and one scene. When generating examples, leave language at `both` and scene at `all`. Contradictory values fail before generation. Ordinary pushes, pull requests, and releases do not trigger media generation.
 
-Screenshot generation and artifact processing run on `ubuntu-24.04`. The nine finished export examples run on `macos-15` for consistent system-font selection. The same Rust core is exercised on Linux in CI; the engine is not reimplemented per operating system. All generation jobs use isolated checkouts and do not receive the Lustra Bot key. The Linux screenshot jobs and export renderer are independent; the workflow only proceeds to review when every job required by the selected media type succeeds.
+Screenshot generation and artifact processing run on `ubuntu-24.04`. The nine finished export examples run on `macos-15` to keep system-font selection stable; this is a runner choice, not a dependency on a macOS rendering engine. Examples use the shared Rust `lustra-core` renderer used by product exports. All generation jobs use isolated checkouts and do not receive the Lustra Bot key. The Linux screenshot jobs and export renderer are independent; the workflow only proceeds to review when every job required by the selected media type succeeds.
 
 The assembled artifact is named `documentation-media-<run-id>-<attempt>`, is retained for 30 days, and contains the PNGs, SHA-256 manifest, offline HTML report, and before/after comparisons. Open the workflow run's Summary and download this artifact to inspect the report locally. Generation failures may also publish a short-lived diagnostics artifact without media credentials.
 
@@ -81,7 +81,7 @@ The repository's current required `validate` workflow has no path filter, so ima
 ## Troubleshooting
 
 - If a dispatch is rejected, select the `main` branch and use only the listed media type, language, and scene values.
-- If example rendering fails on Ubuntu, check that the workflow still uses its dedicated `macos-15` job for stable system-font selection; the production export backend is cross-platform Rust.
+- If example rendering fails, check the Rust build output. The workflow uses `macos-15` for stable system-font selection; rendering itself is handled by the shared cross-platform Rust core.
 - A missing or inaccessible GitHub Environment setting prevents the PR job from obtaining the App key. Restore the `documentation-media` reviewer and its configured variable/secret; do not replace the approval with a repository secret.
 - If review approval is followed by a `main` SHA mismatch, run the workflow again against the new `main` head.
 - If an App token or push fails, the 30-day reviewed artifact remains available for diagnosis; no PAT or `GITHUB_TOKEN` write fallback is used.
@@ -90,5 +90,5 @@ The repository's current required `validate` workflow has no path filter, so ima
 ## Known limits
 
 - GitHub's manual approval, App installation, and PR creation require a post-merge dispatch to verify end-to-end.
-- Export examples run on macOS to preserve stable system-font selection; the renderer itself is platform independent.
+- Export examples run on macOS to preserve stable system-font selection; the renderer itself is the shared platform-independent Rust core.
 - Generated media still needs human visual review; passing structural and privacy checks does not guarantee composition quality.
