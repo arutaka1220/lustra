@@ -621,3 +621,4 @@ RAW現像や明るさ調整・色調整などの編集機能は搭載しない�
 - Phase 2でRustコア、macOS旧エンジンとの比較基盤、24MP / 45MPの画像比較・性能記録、macOS / Windows / LinuxのコアCIを追加した。Phase 3ではmacOS・Windowsの本番ExportをRustコアへ切り替え、Tauri層の保存先権限、ジョブ進捗、キャンセル、出力保護とEXIF処理を維持する。空きメモリに基づき複数書き出しの並列数を制御する。Windows / macOSのアプリテストCIとLinuxのRust・統合テストを行う。
 - Phase 4でObjective-C書き出し実装・FFI・専用ビルド設定を削除し、macOS / Windowsの本番Exportを共通Rustコアに統一した。Windows CIでTauriを含むテストは通過しているが、Windows実機でのUIを含む手動確認は未実施であり、受け入れ条件の残作業として記録する。
 - Phase 5でmacOS / Windows / Linuxのコアテストに、同一のNoto Sans JPサブセットを使うフレーム・効果・日本語テキスト比較を追加した。寸法一致を必須にし、画素差・SSIMと拡大差分画像をCI Artifactへ保存する。Windows実機の手動UI確認のみ未完了。
+- 受け入れ確認としてTauri Exportジョブに100件を渡し、1件の失敗後も99件を完了し、失敗した同じIDだけを再実行できることをネイティブRustテストで検証する。元画像と生成画像の再デコードも確認する。

@@ -37,10 +37,11 @@ url = "2"
 oxipng = { version = "=10.2.1", optional = true }
 png = { version = "=0.18.1", optional = true }
 
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+png = "0.18.1"
+
 [[bin]]
 name = "documentation-media-optimize"
 path = "src/bin/documentation-media-optimize.rs"
 required-features = ["documentation-media"]
-
-[dev-dependencies]
-png = "0.18.1"

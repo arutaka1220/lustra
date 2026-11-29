@@ -9,7 +9,7 @@ use std::{
         mpsc, Arc, Mutex,
     },
 };
-use tauri::{ipc::Channel, AppHandle, Manager};
+use tauri::{ipc::Channel, AppHandle, Manager, Runtime};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
 
@@ -497,6 +497,113 @@ mod rust_engine_tests {
             assert!(parsed.get_field(Tag::GPSLatitudeRef, In::PRIMARY).is_none());
         }
     }
+
+    #[test]
+    fn native_export_batch_continues_after_failure_and_retries_only_that_photo() {
+        let directory = ScratchDirectory::new();
+        let sources = directory.0.join("sources");
+        let destination = directory.0.join("output");
+        fs::create_dir(&sources).unwrap();
+        fs::create_dir(&destination).unwrap();
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_fs::init())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let source_bytes = SOURCE_PNG.to_vec();
+        let mut jobs = Vec::with_capacity(100);
+        let missing_path = sources.join("missing.png");
+        let mut failed_job = job(missing_path);
+        failed_job.id = "photo-000".to_owned();
+        jobs.push(failed_job.clone());
+        let mut source_paths = Vec::with_capacity(99);
+        for index in 1..100 {
+            let source = sources.join(format!("写真-{index:03}.png"));
+            fs::write(&source, &source_bytes).unwrap();
+            app.fs_scope().allow_file(&source).unwrap();
+            source_paths.push(source.clone());
+            let mut export_job = job(source);
+            export_job.id = format!("photo-{index:03}");
+            jobs.push(export_job);
+        }
+
+        let first_events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        run_export(
+            app.handle().clone(),
+            destination.clone(),
+            &jobs,
+            &settings(ExportFormat::Png),
+            event_channel(first_events.clone()),
+            Arc::new(AtomicU8::new(RUNNING)),
+            "batch-100",
+        );
+
+        let first_events = first_events.lock().unwrap();
+        let photo_events = first_events
+            .iter()
+            .filter(|event| event["type"] == "photo")
+            .collect::<Vec<_>>();
+        assert_eq!(photo_events.len(), 100);
+        assert_eq!(
+            photo_events
+                .iter()
+                .filter(|event| event["outcome"]["type"] == "failed")
+                .count(),
+            1
+        );
+        assert_eq!(
+            photo_events
+                .iter()
+                .filter(|event| event["outcome"]["type"] == "success")
+                .count(),
+            99
+        );
+        assert_eq!(first_events.last().unwrap()["type"], "finished");
+        drop(first_events);
+        assert_eq!(fs::read_dir(&destination).unwrap().count(), 99);
+        for source in &source_paths {
+            assert_eq!(fs::read(source).unwrap(), source_bytes);
+        }
+
+        failed_job.path = source_paths[0].clone();
+        let retry_events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        run_export(
+            app.handle().clone(),
+            destination.clone(),
+            &[failed_job],
+            &settings(ExportFormat::Png),
+            event_channel(retry_events.clone()),
+            Arc::new(AtomicU8::new(RUNNING)),
+            "retry-failed",
+        );
+        let retry_events = retry_events.lock().unwrap();
+        assert_eq!(retry_events[0]["id"], "photo-000");
+        assert_eq!(retry_events[0]["outcome"]["type"], "success");
+        drop(retry_events);
+
+        let outputs = fs::read_dir(destination)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect::<Vec<_>>();
+        assert_eq!(outputs.len(), 100);
+        for output in outputs {
+            let decoded =
+                lustra_core::decoder::decode_reader(Cursor::new(fs::read(output).unwrap()))
+                    .unwrap();
+            assert_eq!((decoded.width(), decoded.height()), (4, 3));
+        }
+    }
+
+    fn event_channel(events: Arc<Mutex<Vec<serde_json::Value>>>) -> Channel<ExportEvent> {
+        Channel::new(move |message: tauri::ipc::InvokeResponseBody| {
+            if let tauri::ipc::InvokeResponseBody::Json(json) = message {
+                events
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::from_str(&json).unwrap());
+            }
+            Ok(())
+        })
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -729,8 +836,8 @@ struct OutputFile {
     metadata: Metadata,
 }
 
-fn render_one(
-    app: &AppHandle,
+fn render_one<R: Runtime>(
+    app: &AppHandle<R>,
     destination: &Path,
     job: &ExportJob,
     settings: &ExportSettings,
@@ -780,8 +887,8 @@ fn render_one(
         .map_err(|error| format!("Cannot write the output file: {error}"))
 }
 
-fn run_export(
-    app: AppHandle,
+fn run_export<R: Runtime>(
+    app: AppHandle<R>,
     destination: PathBuf,
     jobs: &[ExportJob],
     settings: &ExportSettings,
