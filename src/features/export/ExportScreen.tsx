@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { ArrowLeft, Check, Download, RotateCcw } from 'lucide-react'
+import { ArrowLeft, Download } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,7 +11,9 @@ import { useMetadataCorrections } from '../text/metadata-corrections-store'
 import { getEffectiveMetadata, resolveTextLayers } from '../text/text-model'
 import { ExportPreferencesContent } from './ExportPreferencesPanel'
 import { beginExport, cancelExport, getExportSettings } from './export-model'
-import type { CancelPolicy, ExportJob, ExportOutcome } from './export-model'
+import type { CancelPolicy, ExportJob } from './export-model'
+import { ExportResult } from './ExportResult'
+import type { ExportReport } from './ExportResult'
 import { useExportPreferences } from './useExportPreferences'
 
 type ExportScreenProps = {
@@ -21,13 +23,6 @@ type ExportScreenProps = {
     onBackToEditing: () => void
     onFinish: () => void | Promise<void>
     onBusyChange: (busy: boolean) => void
-}
-
-type Result = ExportOutcome | { type: 'cancelled' }
-type ExportReport = {
-    outcomes: Map<string, Result>
-    cancelled: boolean
-    cleanupErrors: string[]
 }
 
 const EXPORT_JOB_PREPARATION_CHUNK_SIZE = 20
@@ -405,15 +400,6 @@ export function ExportScreen({
         else void runExport(photos)
     }
 
-    const failed = report
-        ? photos.filter((photo) => report.outcomes.get(photo.id)?.type === 'failed')
-        : []
-    const saved = report
-        ? [...report.outcomes.values()].filter((result) => result.type === 'success').length
-        : 0
-    const stopped = report
-        ? [...report.outcomes.values()].filter((result) => result.type === 'cancelled').length
-        : 0
     const percent = progress.total > 0 ? progress.processed / progress.total : 0
     const percentLabel = new Intl.NumberFormat(language, { style: 'percent' }).format(percent)
     const title =
@@ -502,103 +488,19 @@ export function ExportScreen({
                 )}
 
                 {phase === 'result' && report && (
-                    <div className="export-result">
-                        <p className="export-summary">
-                            <span className={saved ? 'export-summary__saved' : undefined}>
-                                {saved > 0 && <Check size={17} aria-hidden="true" />}
-                                {copy.savedCount(saved)}
-                            </span>
-                            {failed.length > 0 && (
-                                <span className="export-summary__failed">
-                                    {copy.failedCount(failed.length)}
-                                </span>
-                            )}
-                            {stopped > 0 && <span>{copy.skippedCount(stopped)}</span>}
-                        </p>
-                        {saved > 0 && (
-                            <p
-                                className="export-result__destination"
-                                title={preferences.destination}
-                            >
-                                {preferences.destination}
-                            </p>
-                        )}
-                        {!!failed.length && (
-                            <div className="export-failed">
-                                <h2>{copy.failedTitle}</h2>
-                                <ul>
-                                    {failed.map((photo) => {
-                                        const outcome = report.outcomes.get(photo.id)
-                                        return (
-                                            <li key={photo.id}>
-                                                <strong>{photo.name}</strong>
-                                                <span>
-                                                    {outcome?.type === 'failed' && copy.photoFailed}
-                                                </span>
-                                            </li>
-                                        )
-                                    })}
-                                </ul>
-                            </div>
-                        )}
-                        {!!report.cleanupErrors.length && (
-                            <div className="export-error" role="alert">
-                                <strong>
-                                    {report.cleanupErrors.length === 1
-                                        ? copy.cleanupFailed
-                                        : t('export.cleanupFailedCount', {
-                                              count: report.cleanupErrors.length,
-                                          })}
-                                </strong>
-                            </div>
-                        )}
-                        <div className="export-actions export-result__actions">
-                            <button
-                                className="button button--quiet"
-                                type="button"
-                                onClick={onBackToEditing}
-                                disabled={finishing}
-                            >
-                                <ArrowLeft size={15} aria-hidden="true" /> {copy.backToEditing}
-                            </button>
-                            <div>
-                                {failed.length > 0 && (
-                                    <button
-                                        className="button button--secondary"
-                                        type="button"
-                                        onClick={() => {
-                                            void runExport(failed, report)
-                                        }}
-                                        disabled={finishing}
-                                    >
-                                        <RotateCcw size={15} aria-hidden="true" />{' '}
-                                        {copy.retryFailed}
-                                    </button>
-                                )}
-                                <button
-                                    className="button button--secondary"
-                                    type="button"
-                                    onClick={() => {
-                                        setActionError(null)
-                                        setPhase('settings')
-                                    }}
-                                    disabled={finishing}
-                                >
-                                    {copy.exportAgain}
-                                </button>
-                                <button
-                                    className="button button--primary"
-                                    type="button"
-                                    onClick={() => {
-                                        void finish()
-                                    }}
-                                    disabled={finishing}
-                                >
-                                    {copy.finish}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
+                    <ExportResult
+                        photos={photos}
+                        report={report}
+                        destination={preferences.destination}
+                        finishing={finishing}
+                        onBackToEditing={onBackToEditing}
+                        onRetry={(failed) => void runExport(failed, report)}
+                        onExportAgain={() => {
+                            setActionError(null)
+                            setPhase('settings')
+                        }}
+                        onFinish={() => void finish()}
+                    />
                 )}
 
                 {actionError && (

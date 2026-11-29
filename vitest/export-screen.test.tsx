@@ -55,6 +55,7 @@ vi.mock('react-i18next', () => ({
                 'export.exportAgain': 'Export again',
                 'export.finish': 'Finish',
                 'export.cleanupFailed': 'Some exported files could not be deleted.',
+                'export.cleanupFailedCount': '{{count}} exported files could not be deleted.',
                 'export.photoFailed': 'This photo could not be exported.',
                 'export.unsupportedSource': 'Choose the original file in the desktop app.',
                 'export.missingSource': 'Locate the original file in the editor and try again.',
@@ -456,5 +457,57 @@ describe('ExportScreen start guard', () => {
             retryEvent?.({ type: 'finished', cancelled: false, cleanupErrors: [], deletedIds: [] })
         })
         expect(await screen.findByText('Export results')).toBeInTheDocument()
+    })
+
+    it('shows saved, failed, and cleanup results and retries only failed photos', async () => {
+        mocks.beginExport.mockResolvedValue('run-results')
+        render(
+            <ExportScreen
+                photos={photos.slice(0, 2) as never}
+                commonFrame={{} as never}
+                onBackToReview={() => {}}
+                onBackToEditing={() => {}}
+                onFinish={() => {}}
+                onBusyChange={() => {}}
+            />,
+        )
+
+        fireEvent.click(screen.getByRole('button', { name: 'Export', exact: true }))
+        await waitFor(() => expect(mocks.beginExport).toHaveBeenCalledTimes(1))
+        const onEvent = mocks.beginExport.mock.calls[0][3] as (event: ExportEvent) => void
+        await act(async () => {
+            onEvent({
+                type: 'photo',
+                id: photos[0].id,
+                outcome: { type: 'success', path: '/tmp/photo-0.jpg' },
+                processed: 1,
+                total: 2,
+            })
+            onEvent({
+                type: 'photo',
+                id: photos[1].id,
+                outcome: { type: 'failed', message: 'disk full' },
+                processed: 2,
+                total: 2,
+            })
+            onEvent({
+                type: 'finished',
+                cancelled: false,
+                cleanupErrors: ['one', 'two'],
+                deletedIds: [],
+            })
+        })
+
+        expect(await screen.findByText('1 photos saved')).toBeInTheDocument()
+        expect(screen.getByText('1 photos failed')).toBeInTheDocument()
+        expect(screen.getByRole('alert')).toHaveTextContent(
+            '2 exported files could not be deleted.',
+        )
+        expect(screen.getByText('photo-1.jpg')).toBeInTheDocument()
+
+        fireEvent.click(screen.getByRole('button', { name: 'Retry failed' }))
+        await waitFor(() => expect(mocks.beginExport).toHaveBeenCalledTimes(2))
+        expect(mocks.beginExport.mock.calls[1][1]).toHaveLength(1)
+        expect(mocks.beginExport.mock.calls[1][1][0].id).toBe(photos[1].id)
     })
 })
