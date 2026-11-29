@@ -9,7 +9,6 @@ import type {
     SessionPhoto,
 } from '../types/photo'
 import { classifyPhotoAspect } from '../features/editor/photo-aspect-ratio'
-import { fitCropRatio, INITIAL_CROP_TRANSFORM, ratioValue } from '../features/editor/crop-model'
 import {
     appendChange,
     applyValues,
@@ -25,14 +24,13 @@ import {
     selectUndoSeries,
     sessionLayout,
 } from './session-history'
-import type {
-    PhotoEdit,
-    RemovedPhoto,
-    SessionChange,
-    SessionHistory,
-    SessionLayout,
-    ValueChange,
-} from './session-history'
+import type { RemovedPhoto, SessionChange, SessionHistory, SessionLayout } from './session-history'
+import {
+    cropPhotosIndividually,
+    cropPhotosTogether,
+    normalizeCropTransform,
+    photoEditValues,
+} from './session-crop'
 import {
     assertSupportedSessionSnapshot,
     deserializeWorkspace,
@@ -151,22 +149,6 @@ export const initialPortraitCardSettings = {
     portraitBackgroundBrightness: 90,
 } satisfies Partial<FrameSettings>
 
-function normalizeCropTransform(
-    crop: SessionPhoto['cropTransform'],
-): SessionPhoto['cropTransform'] {
-    if (!crop) return undefined
-    const isInitial =
-        crop.x === INITIAL_CROP_TRANSFORM.x &&
-        crop.y === INITIAL_CROP_TRANSFORM.y &&
-        crop.width === INITIAL_CROP_TRANSFORM.width &&
-        crop.height === INITIAL_CROP_TRANSFORM.height &&
-        (crop.rotation ?? INITIAL_CROP_TRANSFORM.rotation) === INITIAL_CROP_TRANSFORM.rotation &&
-        (crop.ratio ?? INITIAL_CROP_TRANSFORM.ratio) === INITIAL_CROP_TRANSFORM.ratio &&
-        (crop.locked ?? INITIAL_CROP_TRANSFORM.locked) === INITIAL_CROP_TRANSFORM.locked &&
-        crop.customRatio === undefined
-    return isInitial ? undefined : crop
-}
-
 function freshWorkspace() {
     return {
         sessionId: crypto.randomUUID(),
@@ -257,20 +239,7 @@ function changePhoto(
     if (index === -1) return state
     const before = state.photos[index]
     const after = update(before)
-    const photoEdit = ({
-        overrides,
-        completed,
-        metadataOverrides,
-        source,
-        cropTransform,
-    }: SessionPhoto): PhotoEdit => ({
-        overrides,
-        completed,
-        metadataOverrides,
-        source,
-        cropTransform,
-    })
-    const values = changedValues(photoEdit(before), photoEdit(after))
+    const values = changedValues(photoEditValues(before), photoEditValues(after))
     if (!values.keys.length) return state
     const photos = [...state.photos]
     photos[index] = after
@@ -749,94 +718,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         return set((state) => {
             if (state.editMode === 'this')
                 return changePhoto(state, id, (photo) => ({ ...photo, cropTransform }))
-            const activePhoto = state.photos.find((photo) => photo.id === id)
-            const activeWidth = activePhoto?.imageWidth ?? 0,
-                activeHeight = activePhoto?.imageHeight ?? 0
-            const activeRatio =
-                cropTransform && activeWidth > 0 && activeHeight > 0
-                    ? cropTransform.ratio === 'free'
-                        ? (cropTransform.width * activeWidth) /
-                          (cropTransform.height * activeHeight)
-                        : ratioValue(
-                              cropTransform.ratio ?? 'original',
-                              activeWidth,
-                              activeHeight,
-                              cropTransform.customRatio,
-                          )
-                    : undefined
-            const edit = (photo: SessionPhoto): PhotoEdit => ({
-                overrides: photo.overrides,
-                completed: photo.completed,
-                metadataOverrides: photo.metadataOverrides,
-                source: photo.source,
-                cropTransform: photo.cropTransform,
-            })
-            const photos = [...state.photos]
-            const values: Record<string, ValueChange<PhotoEdit>> = {}
-            for (let index = 0; index < photos.length; index += 1) {
-                const before = photos[index]
-                const width = before.imageWidth ?? 0,
-                    height = before.imageHeight ?? 0
-                const ratio =
-                    cropTransform?.locked === false
-                        ? undefined
-                        : cropTransform?.ratio === 'free'
-                          ? activeRatio
-                          : cropTransform && width > 0 && height > 0
-                            ? ratioValue(
-                                  cropTransform.ratio ?? 'original',
-                                  width,
-                                  height,
-                                  cropTransform.customRatio,
-                              )
-                            : undefined
-                const fittedCrop =
-                    cropTransform && ratio && width > 0 && height > 0
-                        ? fitCropRatio(cropTransform, width, height, ratio)
-                        : cropTransform
-                const photoCrop = fittedCrop
-                    ? { ...fittedCrop, rotation: fittedCrop.rotation ?? 0 }
-                    : undefined
-                const after = { ...before, cropTransform: photoCrop }
-                const change = changedValues(edit(before), edit(after))
-                if (!change.keys.length) continue
-                values[before.id] = change
-                photos[index] = after
-            }
+            const { photos, values } = cropPhotosTogether(state.photos, id, cropTransform)
             return Object.keys(values).length
                 ? { photos, ...recordChange(state, { kind: 'photoBatch', values }) }
                 : state
         })
     },
     setPhotoCrops: (requestedCrops) => {
-        const cropTransforms = Object.fromEntries(
-            Object.entries(requestedCrops).map(([id, crop]) => [id, normalizeCropTransform(crop)]),
-        )
         return set((state) => {
-            const photos = [...state.photos]
-            const values: Record<string, ValueChange<PhotoEdit>> = {}
-            for (let index = 0; index < photos.length; index += 1) {
-                const before = photos[index]
-                if (!Object.hasOwn(cropTransforms, before.id)) continue
-                const after = { ...before, cropTransform: cropTransforms[before.id] }
-                const edit = ({
-                    overrides,
-                    completed,
-                    metadataOverrides,
-                    source,
-                    cropTransform,
-                }: SessionPhoto): PhotoEdit => ({
-                    overrides,
-                    completed,
-                    metadataOverrides,
-                    source,
-                    cropTransform,
-                })
-                const change = changedValues(edit(before), edit(after))
-                if (!change.keys.length) continue
-                values[before.id] = change
-                photos[index] = after
-            }
+            const { photos, values } = cropPhotosIndividually(state.photos, requestedCrops)
             return Object.keys(values).length
                 ? { photos, ...recordChange(state, { kind: 'photoBatch', values }) }
                 : state
