@@ -2,9 +2,12 @@ import { expect, test, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { mkdir } from 'node:fs/promises'
 import { SCREEN_SCENES } from '../helpers/media'
+import { english } from '../../../src/i18n/locales/english'
+import { japanese } from '../../../src/i18n/locales/japanese'
 
 const root = resolve(import.meta.dirname, '../../..')
 const language = process.env.MEDIA_LANGUAGE === 'ja' ? 'ja' : 'en'
+const translation = language === 'ja' ? japanese : english
 const requested = process.env.MEDIA_SCENE ?? 'all'
 const names: Record<string, string> = {
     hero: 'jellyfish.jpg',
@@ -31,45 +34,47 @@ async function start(page: Page, scene: string) {
     }, language)
     await page.goto('/')
     await expect(page.getByRole('heading').first()).toBeVisible()
-    await page
-        .getByRole('button', { name: language === 'ja' ? /写真を読み込む/ : /import photos/i })
-        .click()
-    const chosen = ['hero', 'import', 'review', 'export'].includes(scene) ? photos : [names[scene]!]
+    await page.getByRole('button', { name: translation.welcome.import }).click()
+    const photo = names[scene]
+    let chosen: string[]
+    if (['hero', 'import', 'review', 'export'].includes(scene)) chosen = photos
+    else if (photo) chosen = [photo]
+    else throw new Error(`Unknown media scene: ${scene}`)
     await page
         .locator('input[type=file]')
         .first()
         .setInputFiles(chosen.map((name) => resolve(root, 'scripts/media/fixtures', name)))
     await expect(
         page.getByRole('heading', {
-            name: language === 'ja' ? /写真を選択/ : /choose your photos/i,
+            name: translation.import.title,
         }),
     ).toBeVisible()
     await expect(page.locator('.candidate-card')).toHaveCount(chosen.length)
     if (scene === 'import') return
     await page.locator('.candidate-footer button').click()
-    await expect(
-        page.getByRole('region', { name: language === 'ja' ? /写真/ : /photos/i }),
-    ).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('region', { name: translation.edit.photos })).toBeVisible({
+        timeout: 30_000,
+    })
     await expect(page.locator('.framed-preview-surface')).toBeVisible({ timeout: 30_000 })
 }
 
 async function addDemoCameraCorrection(page: Page) {
     await page.locator('.app-toolbar__right button').last().click()
-    await page.getByRole('button', { name: /metadata corrections|撮影情報の補正/i }).click()
+    await page.getByRole('button', { name: translation.text.corrections.label }).click()
     const cameraRules = page.locator('.correction-rules').filter({
         has: page.getByRole('heading', {
-            name: /camera information corrections|カメラ名の補正/i,
+            name: translation.text.corrections.camera,
         }),
     })
     if ((await cameraRules.getByText('Nikon Z6 II').count()) === 0) {
-        await cameraRules.getByRole('button', { name: /add rule|ルールを追加/i }).click()
+        await cameraRules.getByRole('button', { name: translation.text.corrections.add }).click()
         await cameraRules
-            .getByRole('textbox', { name: /find|検索する値/i })
+            .getByRole('textbox', { name: translation.text.corrections.pattern })
             .fill('NIKON CORPORATION NIKON Z 6_2')
         await cameraRules
-            .getByRole('textbox', { name: /replace with|置換後の値/i })
+            .getByRole('textbox', { name: translation.text.corrections.replacement })
             .fill('Nikon Z6 II')
-        await cameraRules.getByRole('button', { name: /save rule|ルールを保存/i }).click()
+        await cameraRules.getByRole('button', { name: translation.text.corrections.save }).click()
     }
     await expect(cameraRules.getByText('Nikon Z6 II')).toBeVisible()
     await page.keyboard.press('Escape')
@@ -158,9 +163,7 @@ async function capture(page: Page, scene: string) {
     )
         await addDemoCameraCorrection(page)
     if (scene === 'hero') {
-        await page
-            .getByRole('button', { name: /ambient gradient|アンビエントグラデーション/i })
-            .click()
+        await page.getByRole('button', { name: translation.framePreview.ambientGradient }).click()
     }
     if (scene === 'frame-styles') {
         const styles = page.locator('.style-picker')
@@ -171,24 +174,28 @@ async function capture(page: Page, scene: string) {
     if (scene === 'crop-and-rotate') {
         await page.locator('.preview-board').dblclick()
         await expect(page.locator('.crop-overlay')).toBeVisible()
-        await page.getByRole('textbox', { name: /rotation|回転/i }).fill('2.5')
+        await page.getByRole('textbox', { name: translation.crop.rotation }).fill('2.5')
         await expect(page.locator('.crop-overlay')).toBeVisible()
-        await expect(page.getByRole('textbox', { name: /rotation|回転/i })).toHaveValue('2.5')
+        await expect(page.getByRole('textbox', { name: translation.crop.rotation })).toHaveValue(
+            '2.5',
+        )
     } else if (scene === 'portrait-card') {
-        await page.getByRole('combobox', { name: /canvas layout|レイアウト/i }).click()
-        await page.getByRole('option', { name: /portrait card|ポートレートカード/i }).click()
-        await page.getByRole('combobox', { name: /canvas ratio|キャンバス比率/i }).click()
+        await page.getByRole('combobox', { name: translation.framePreview.canvasLayout }).click()
+        await page
+            .getByRole('option', { name: translation.framePreview.portraitCardLayout })
+            .click()
+        await page.getByRole('combobox', { name: translation.framePreview.canvasRatio }).click()
         await page.getByRole('option', { name: '4:5' }).click()
     } else if (scene === 'ambient-gradient' || scene === 'edge-stretch') {
         await page
             .getByRole('button', {
                 name:
                     scene === 'ambient-gradient'
-                        ? /ambient gradient|アンビエントグラデーション/i
-                        : /edge stretch/i,
+                        ? translation.framePreview.ambientGradient
+                        : translation.framePreview.edgeStretch,
             })
             .click()
-        const appearance = page.getByRole('button', { name: /appearance|外観/i })
+        const appearance = page.getByRole('button', { name: translation.edit.appearance })
         if ((await appearance.getAttribute('aria-expanded')) !== 'true') await appearance.click()
     } else if (scene === 'custom-color') {
         await page.locator('.style-picker .custom-color__tile').click()
@@ -198,7 +205,7 @@ async function capture(page: Page, scene: string) {
         await addDemoCameraCorrection(page)
         await page.locator('.app-toolbar__right button').last().click()
     } else if (scene === 'review') {
-        const minimumSize = page.getByRole('slider', { name: /minimum size|最小サイズ/i })
+        const minimumSize = page.getByRole('slider', { name: translation.review.minimumSize })
         if (await minimumSize.count()) await minimumSize.fill('160')
         for (const name of photos) {
             const item = page.locator('.filmstrip-item').filter({ hasText: name })
@@ -206,20 +213,16 @@ async function capture(page: Page, scene: string) {
             const complete = page.locator('.preview-completion')
             if ((await complete.getAttribute('aria-pressed')) !== 'true') await complete.click()
         }
-        await page.getByRole('button', { name: /review photos|写真をレビュー/i }).click()
+        await page.getByRole('button', { name: translation.edit.review }).click()
         await expect(page.locator('.review-thumbnail')).toHaveCount(4)
     } else if (scene === 'export') {
-        await page.getByRole('button', { name: /review photos|写真をレビュー/i }).click()
+        await page.getByRole('button', { name: translation.edit.review }).click()
         await expect(page.locator('.review-thumbnail')).toHaveCount(4)
         await enableExportScreenForBrowserCapture(page)
-        await page.getByRole('button', { name: /export all|すべてを書き出す/i }).click()
-        await expect(
-            page.getByRole('heading', { name: /export photos|写真を書き出す/i }),
-        ).toBeVisible()
+        await page.getByRole('button', { name: translation.review.export }).click()
+        await expect(page.getByRole('heading', { name: translation.export.title })).toBeVisible()
         await expect(page.getByText('~/Pictures/Lustra')).toBeVisible()
-        await expect(
-            page.getByText(/Your changes could not be saved|変更を保存できませんでした/),
-        ).toHaveCount(0)
+        await expect(page.getByText(translation.session.saveError)).toHaveCount(0)
     }
     await expect(page.locator('body')).not.toContainText(
         /Photo unavailable|プレビューを利用できません/,
