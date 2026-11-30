@@ -220,7 +220,9 @@ async function capture(page: Page, scene: string) {
         await expect(page.locator('.review-thumbnail')).toHaveCount(4)
         await enableExportScreenForBrowserCapture(page)
         await page.getByRole('button', { name: translation.review.export }).click()
-        await expect(page.getByRole('heading', { name: translation.export.title })).toBeVisible()
+        await expect(
+            page.getByRole('heading', { name: translation.export.settingsTitle }),
+        ).toBeVisible()
         await expect(page.getByText('~/Pictures/Lustra')).toBeVisible()
         await expect(page.getByText(translation.session.saveError)).toHaveCount(0)
     }
